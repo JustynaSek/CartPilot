@@ -29,14 +29,16 @@ htmlcov/
 pgdata/
 postgres-data/
 
-# --- Private receipt / fridge photos used for manual testing ---
+# --- Private receipt / fridge photos & local flyer PDFs ---
 tmp/
 local_receipts/
+local_flyers/
 *.jpg
 *.jpeg
 *.png
 *.heic
 *.webp
+*.pdf
 
 # --- Logs ---
 *.log

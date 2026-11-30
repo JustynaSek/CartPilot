@@ -3,7 +3,7 @@
 Mirrors Section 2 of `docs/PHASE_1_SPEC.md`.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -141,3 +141,71 @@ class UserProfileOutput(BaseModel):
     preferred_stores: list[str] = Field(default_factory=list)
     avoided_stores: list[str] = Field(default_factory=list)
     custom_rules: list[str] = Field(default_factory=list)
+
+
+class OfferExtraction(BaseModel):
+    """Single grocery/household promotional offer extracted from a supermarket flyer."""
+
+    product_name: str = Field(min_length=1)
+    normalized_name: str = Field(min_length=1)
+    category: ProductCategory
+    promo_price: Decimal | None = Field(default=None, gt=Decimal("0"))
+    regular_price: Decimal | None = Field(default=None, gt=Decimal("0"))
+    unit_price_normalized: Decimal | None = Field(default=None, gt=Decimal("0"))
+    unit: ProductUnit = "szt"
+    conditions: str | None = None
+    valid_from: date | None = None
+    valid_to: date | None = None
+
+    @field_validator("product_name", mode="before")
+    @classmethod
+    def _strip_product_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("normalized_name", mode="before")
+    @classmethod
+    def _normalize_offer_name(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def _normalize_unit(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip().lower().rstrip(".")
+        aliases = {
+            "szt": "szt",
+            "sztuka": "szt",
+            "sztuk": "szt",
+            "opak": "szt",
+            "opakowanie": "szt",
+            "paczka": "szt",
+            "rolka": "szt",
+            "kg": "kg",
+            "1 kg": "kg",
+            "g": "g",
+            "100g": "g",
+            "100 g": "g",
+            "l": "l",
+            "1 l": "l",
+            "ml": "ml",
+        }
+        return aliases.get(cleaned, cleaned)
+
+    @field_validator("conditions", mode="before")
+    @classmethod
+    def _strip_conditions(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
+class FlyerPageExtraction(BaseModel):
+    """Structured output of the flyer vision agent for a single flyer page."""
+
+    page_valid_from: date | None = None
+    page_valid_to: date | None = None
+    is_non_grocery_page: bool = False
+    offers: list[OfferExtraction] = Field(default_factory=list)
+    notes: str | None = None

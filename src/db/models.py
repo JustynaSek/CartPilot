@@ -213,7 +213,7 @@ class Offer(Base):
     product_name: Mapped[str] = mapped_column(String(255))
     normalized_name: Mapped[str] = mapped_column(String(160))
     category: Mapped[str] = mapped_column(String(60))
-    promo_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    promo_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     regular_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     unit_price_normalized: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     unit: Mapped[str] = mapped_column(String(20), server_default=text("'szt'"))
