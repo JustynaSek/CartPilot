@@ -1,0 +1,216 @@
+"""aiogram 3.x handlers — thin I/O layer delegating all logic to `src/services/`.
+
+Zero SQL queries and zero LLM calls live here. Photos are downloaded strictly into RAM (`BytesIO`).
+"""
+
+import io
+import logging
+import uuid
+from html import escape
+
+from aiogram import Bot, F, Router
+from aiogram.enums import ChatAction
+from aiogram.filters import Command, CommandStart
+from aiogram.types import CallbackQuery, Message
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db.models import User
+from src.interfaces.telegram.formatters import (
+    format_cadence_report,
+    format_ingestion_outcome,
+    format_profile,
+    format_stats,
+)
+from src.interfaces.telegram.keyboards import (
+    ProfileActionCallback,
+    ReceiptReviewCallback,
+    profile_keyboard,
+    receipt_review_keyboard,
+)
+from src.services.ingestion_service import IngestionService
+from src.services.profile_service import ProfileService
+from src.services.telemetry import TRANSIENT_MODEL_ERRORS
+
+logger = logging.getLogger(__name__)
+router = Router(name="cartpilot")
+
+
+def _format_ai_error(exc: Exception) -> str:
+    if isinstance(exc, TRANSIENT_MODEL_ERRORS):
+        return (
+            "⏳ <b>Serwery modelu AI są chwilowo przeciążone</b>\n"
+            "Ponowiłam próbę automatycznie, ale nadal nie odpowiadają. "
+            "Spróbuj ponownie za kilkanaście sekund!"
+        )
+    detail = escape(str(exc))[:300]
+    return (
+        "⚠️ <b>Błąd wywołania modelu AI</b>\n"
+        f"<code>{escape(type(exc).__name__)}: {detail}</code>\n\n"
+        "Sprawdź nazwę modelu i klucz API w pliku <code>.env</code> oraz logi w terminalu."
+    )
+
+
+@router.message(CommandStart())
+async def handle_start(message: Message, session: AsyncSession) -> None:
+    if message.from_user is None:
+        return
+    display_name = message.from_user.full_name or message.from_user.username or "Użytkownik"
+    user, _ = await ProfileService(session).register_telegram_user(
+        telegram_id=message.from_user.id,
+        display_name=display_name,
+    )
+    if user.is_active:
+        await message.answer(
+            f"👋 Cześć, <b>{display_name}</b>! Konto CartPilot jest aktywne.\n\n"
+            "Wyślij zdjęcie paragonu lub lodówki, albo użyj komend:\n"
+            "• /co_kupuje — co się kończy i najczęstsze zakupy\n"
+            "• /profil — Twój profil zakupowy\n"
+            "• /statystyki — wydatki z ostatnich 30 dni\n\n"
+            "Możesz też napisać zwykłą wiadomość, np. <i>„unikam Biedronki”</i>."
+        )
+    else:
+        await message.answer(
+            f"👋 Cześć! Zarejestrowałam Twoje konto, ale czeka jeszcze na aktywację.\n"
+            f"Twoje Telegram ID: <code>{message.from_user.id}</code>\n"
+            "Dodaj je do <code>ADMIN_TELEGRAM_IDS</code> w <code>.env</code> lub poproś admina."
+        )
+
+
+@router.message(F.photo)
+async def handle_photo(
+    message: Message,
+    bot: Bot,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    if not message.photo:
+        return
+
+    await bot.send_chat_action(chat_id=message.chat.id, action=ChatAction.TYPING)
+    status_msg = await message.answer("🔍 Analizuję zdjęcie...")
+
+    # Download highest-resolution photo strictly into RAM (never persisted to disk).
+    buffer = io.BytesIO()
+    await bot.download(message.photo[-1], destination=buffer)
+    image_bytes = buffer.getvalue()
+
+    try:
+        outcome = await IngestionService(session).process_photo(current_user, image_bytes)
+        if outcome.status == "receipt_confirmed":
+            await ProfileService(session).maybe_auto_refresh_profile(current_user.id)
+    except Exception as exc:
+        logger.exception("Photo ingestion failed for user %s", current_user.id)
+        await status_msg.edit_text(_format_ai_error(exc))
+        return
+
+    reply_text = format_ingestion_outcome(outcome)
+    keyboard = (
+        receipt_review_keyboard(outcome.receipt_id)
+        if outcome.status == "receipt_pending_review" and outcome.receipt_id is not None
+        else None
+    )
+    await status_msg.edit_text(reply_text, reply_markup=keyboard)
+
+
+@router.message(Command("co_kupuje"))
+async def handle_co_kupuje(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    report = await ProfileService(session).get_cadence_report(current_user.id)
+    await message.answer(format_cadence_report(report))
+
+
+@router.message(Command("profil"))
+async def handle_profil(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    profile = await ProfileService(session).get_profile(current_user.id)
+    await message.answer(format_profile(profile), reply_markup=profile_keyboard())
+
+
+@router.message(Command("statystyki"))
+async def handle_statystyki(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    report = await ProfileService(session).get_stats(current_user.id, days=30)
+    await message.answer(format_stats(report))
+
+
+@router.callback_query(ReceiptReviewCallback.filter())
+async def handle_receipt_review_callback(
+    callback: CallbackQuery,
+    callback_data: ReceiptReviewCallback,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    receipt_id = uuid.UUID(callback_data.receipt_id)
+    new_status = "confirmed" if callback_data.action == "confirm" else "rejected"
+    profile_service = ProfileService(session)
+    updated = await profile_service.set_receipt_status(current_user.id, receipt_id, new_status)
+
+    if not updated:
+        await callback.answer("Nie znaleziono paragonu.", show_alert=True)
+        return
+
+    if new_status == "confirmed":
+        await profile_service.maybe_auto_refresh_profile(current_user.id)
+        label = "✅ Paragon został zatwierdzony."
+    else:
+        label = "❌ Paragon został odrzucony."
+
+    await callback.answer(label)
+    if isinstance(callback.message, Message):
+        await callback.message.edit_reply_markup(reply_markup=None)
+        await callback.message.answer(label)
+
+
+@router.callback_query(ProfileActionCallback.filter(F.action == "refresh"))
+async def handle_profile_refresh_callback(
+    callback: CallbackQuery,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    await callback.answer("Odświeżam profil na podstawie paragonów...")
+    try:
+        updated = await ProfileService(session).refresh_profile(current_user.id)
+    except Exception as exc:
+        logger.exception("Profile refresh failed for user %s", current_user.id)
+        if isinstance(callback.message, Message):
+            await callback.message.answer(_format_ai_error(exc))
+        return
+    if isinstance(callback.message, Message):
+        await callback.message.edit_text(
+            format_profile(updated, header="👤 Profil odświeżony z paragonów"),
+            reply_markup=profile_keyboard(),
+        )
+
+
+@router.message(F.text & ~F.text.startswith("/"))
+async def handle_plain_text(
+    message: Message,
+    bot: Bot,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    if not message.text:
+        return
+    await bot.send_chat_action(chat_id=message.chat.id, action=ChatAction.TYPING)
+    try:
+        updated = await ProfileService(session).update_profile_from_chat(
+            current_user.id,
+            message.text,
+        )
+    except Exception as exc:
+        logger.exception("Chat profile update failed for user %s", current_user.id)
+        await message.answer(_format_ai_error(exc))
+        return
+    await message.answer(
+        format_profile(updated, header="✅ Zapamiętałam Twoje preferencje"),
+        reply_markup=profile_keyboard(),
+    )
