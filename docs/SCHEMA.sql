@@ -100,7 +100,7 @@ CREATE TABLE offers (
     product_name VARCHAR(255) NOT NULL,
     normalized_name VARCHAR(160) NOT NULL,
     category VARCHAR(60) NOT NULL,
-    promo_price NUMERIC(10, 2) NOT NULL,
+    promo_price NUMERIC(10, 2),            -- NULL dozwolone dla promocji grupowych bez jednej ceny
     regular_price NUMERIC(10, 2),
     unit_price_normalized NUMERIC(10, 2),  -- cena w przeliczeniu na 1 kg / 1 l / 1 szt
     unit VARCHAR(20) NOT NULL DEFAULT 'szt',
