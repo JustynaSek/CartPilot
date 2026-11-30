@@ -1,5 +1,7 @@
 """LLM call telemetry wrapper — records tokens, latency, status, and cost in `agent_runs`."""
 
+import asyncio
+import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -7,9 +9,25 @@ from decimal import Decimal
 from typing import Literal
 
 from pydantic_ai.agent import AgentRunResult
+from pydantic_ai.exceptions import (
+    ModelOverloadedError,
+    ModelServerError,
+    ModelTimeoutError,
+    ModelUnavailableError,
+)
 
 from src.core.models_registry import ModelRef
 from src.db.repositories.agent_run_repo import AgentRunRepository
+
+logger = logging.getLogger(__name__)
+
+# Transient provider errors worth retrying with exponential backoff (never retry 401/404/429 quota).
+TRANSIENT_MODEL_ERRORS: tuple[type[Exception], ...] = (
+    ModelUnavailableError,
+    ModelOverloadedError,
+    ModelTimeoutError,
+    ModelServerError,
+)
 
 _SIX_PLACES = Decimal("0.000001")
 _ONE_MILLION = Decimal("1000000")
@@ -37,13 +55,26 @@ def describe_model(model: ModelRef) -> str:
 
 
 def estimate_cost_usd(model_name: str, tokens_in: int, tokens_out: int) -> Decimal:
-    """Estimate call cost in USD with 6 decimal places (safe 0.000000 fallback)."""
+    """Fallback USD cost estimate with 6 decimal places when provider cost is unavailable."""
     lowered = model_name.lower()
     for needle, (in_rate, out_rate) in _MODEL_PRICING_PER_1M:
         if needle in lowered:
             cost = (Decimal(tokens_in) * in_rate + Decimal(tokens_out) * out_rate) / _ONE_MILLION
             return cost.quantize(_SIX_PLACES)
     return Decimal("0.000000")
+
+
+def resolve_cost_usd(
+    usage_cost: Decimal | None,
+    *,
+    model_name: str,
+    tokens_in: int,
+    tokens_out: int,
+) -> Decimal:
+    """Prefer PydanticAI's exact `RunUsage.cost` (genai-prices); fall back to local table."""
+    if usage_cost is not None:
+        return usage_cost.quantize(_SIX_PLACES)
+    return estimate_cost_usd(model_name, tokens_in, tokens_out)
 
 
 async def run_tracked_agent[T](
@@ -55,36 +86,78 @@ async def run_tracked_agent[T](
     model: ModelRef,
     call: Callable[[], Awaitable[AgentRunResult[T]]],
     status_on_success: Literal["success", "retry"] = "success",
+    max_transient_retries: int = 2,
+    retry_base_delay_s: float = 1.5,
 ) -> AgentRunResult[T]:
-    """Execute a PydanticAI agent call and log its telemetry to `agent_runs`.
+    """Execute a PydanticAI agent call with transient-error backoff and log telemetry.
 
-    On failure, records an `error` row with `error_message` and re-raises the exception.
+    Retries temporary provider outages (503/504/overloaded) up to `max_transient_retries` times.
+    On final failure, records an `error` row in `agent_runs` and re-raises the exception.
     """
     model_label = describe_model(model)
     started = time.perf_counter()
-    try:
-        result = await call()
-    except Exception as exc:
-        latency_ms = int((time.perf_counter() - started) * 1000)
-        await repo.create(
-            user_id=user_id,
-            trigger_type=trigger_type,
-            agent_name=agent_name,
-            model_name=model_label,
-            tokens_in=0,
-            tokens_out=0,
-            estimated_cost_usd=Decimal("0.000000"),
-            latency_ms=latency_ms,
-            status="error",
-            error_message=str(exc)[:1000],
-        )
-        raise
+
+    attempt = 0
+    while True:
+        try:
+            result = await call()
+            break
+        except TRANSIENT_MODEL_ERRORS as exc:
+            if attempt < max_transient_retries:
+                delay = retry_base_delay_s * (2**attempt)
+                attempt += 1
+                logger.warning(
+                    "Transient AI error (%s) on %s/%s — retrying (%d/%d) in %.1fs",
+                    type(exc).__name__,
+                    agent_name,
+                    model_label,
+                    attempt,
+                    max_transient_retries,
+                    delay,
+                )
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                continue
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            await repo.create(
+                user_id=user_id,
+                trigger_type=trigger_type,
+                agent_name=agent_name,
+                model_name=model_label,
+                tokens_in=0,
+                tokens_out=0,
+                estimated_cost_usd=Decimal("0.000000"),
+                latency_ms=latency_ms,
+                status="error",
+                error_message=str(exc)[:1000],
+            )
+            raise
+        except Exception as exc:
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            await repo.create(
+                user_id=user_id,
+                trigger_type=trigger_type,
+                agent_name=agent_name,
+                model_name=model_label,
+                tokens_in=0,
+                tokens_out=0,
+                estimated_cost_usd=Decimal("0.000000"),
+                latency_ms=latency_ms,
+                status="error",
+                error_message=str(exc)[:1000],
+            )
+            raise
 
     latency_ms = int((time.perf_counter() - started) * 1000)
     usage = result.usage
     tokens_in = int(usage.input_tokens or 0)
     tokens_out = int(usage.output_tokens or 0)
-    cost = estimate_cost_usd(model_label, tokens_in, tokens_out)
+    cost = resolve_cost_usd(
+        usage.cost,
+        model_name=model_label,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+    )
 
     await repo.create(
         user_id=user_id,

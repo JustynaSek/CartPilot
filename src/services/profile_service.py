@@ -1,0 +1,238 @@
+"""Profile, cadence, stats, and user management service for Telegram/API interfaces.
+
+Keeps all SQL repository calls and AI agent invocations out of `src/interfaces/`.
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.agents.profiler import synthesize_profile, update_profile_from_message
+from src.core.config import Settings, get_settings
+from src.core.models_registry import ModelRef, resolve_model
+from src.db.models import User
+from src.db.repositories import (
+    AgentRunRepository,
+    ProfileRepository,
+    ReceiptRepository,
+    ReceiptStatus,
+    UserRepository,
+)
+from src.domain.cadence import calculate_cadence, get_restock_candidates
+from src.domain.schemas import CadenceItem, UserProfileOutput
+from src.services.telemetry import run_tracked_agent
+
+AUTO_PROFILE_REFRESH_EVERY = 5
+
+
+class CadenceReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    restock_candidates: list[CadenceItem] = Field(default_factory=list)
+    top_items: list[CadenceItem] = Field(default_factory=list)
+
+
+class StoreStat(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    store: str
+    visits: int
+    total_pln: Decimal
+
+
+class CategoryStat(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    category: str
+    total_pln: Decimal
+
+
+class StatsReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    days: int
+    total_spend_pln: Decimal
+    stores: list[StoreStat] = Field(default_factory=list)
+    categories: list[CategoryStat] = Field(default_factory=list)
+    api_cost_usd: Decimal
+
+
+class ProfileService:
+    """Business logic for `/start`, `/co_kupuje`, `/profil`, `/statystyki`, and chat updates."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        settings: Settings | None = None,
+        reasoning_model: ModelRef | None = None,
+    ) -> None:
+        self._settings = settings or get_settings()
+        self._users = UserRepository(session)
+        self._receipts = ReceiptRepository(session)
+        self._profiles = ProfileRepository(session)
+        self._agent_runs = AgentRunRepository(session)
+        self._reasoning_model = reasoning_model
+
+    async def register_telegram_user(
+        self,
+        telegram_id: int,
+        display_name: str,
+    ) -> tuple[User, bool]:
+        """Register a Telegram user; auto-activates IDs listed in `ADMIN_TELEGRAM_IDS`."""
+        is_admin = telegram_id in self._settings.admin_telegram_ids
+        return await self._users.get_or_create(
+            telegram_id=telegram_id,
+            display_name=display_name,
+            is_active=is_admin,
+        )
+
+    async def get_user_by_telegram_id(self, telegram_id: int) -> User | None:
+        return await self._users.get_by_telegram_id(telegram_id)
+
+    async def get_cadence_report(
+        self,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> CadenceReport:
+        records = await self._receipts.list_confirmed_purchase_records(user_id)
+        all_items = calculate_cadence(records, now=now)
+        restock = get_restock_candidates(all_items)
+        top_10 = sorted(
+            all_items,
+            key=lambda item: (-item.purchase_count, item.avg_interval_days, item.normalized_name),
+        )[:10]
+        return CadenceReport(restock_candidates=restock, top_items=top_10)
+
+    async def get_profile(self, user_id: uuid.UUID) -> UserProfileOutput:
+        profile = await self._profiles.get_or_create(user_id)
+        return UserProfileOutput(
+            profile_markdown=profile.profile_markdown,
+            preferred_stores=list(profile.preferred_stores),
+            avoided_stores=list(profile.avoided_stores),
+            custom_rules=[str(r) for r in profile.custom_rules],
+        )
+
+    async def refresh_profile(
+        self,
+        user_id: uuid.UUID,
+        *,
+        trigger_type: str = "telegram_chat",
+    ) -> UserProfileOutput:
+        """Synthesize a fresh profile from SQL aggregates while preserving manual rules."""
+        current = await self.get_profile(user_id)
+        stores = await self._receipts.spend_by_store(user_id)
+        categories = await self._receipts.spend_by_category(user_id)
+        products = await self._receipts.top_products(user_id, limit=30)
+
+        lines = ["Sklepy (wizyty, łącznie PLN):"]
+        if stores:
+            for store, visits, total in stores[:10]:
+                avg = total / visits if visits else Decimal("0.00")
+                lines.append(f"- {store}: {visits} wizyt, łącznie {total:.2f} PLN (śr. {avg:.2f})")
+        else:
+            lines.append("- brak zatwierdzonych paragonów")
+
+        lines.append("\nKategorie (łącznie PLN):")
+        if categories:
+            for cat, total in categories[:10]:
+                lines.append(f"- {cat}: {total:.2f} PLN")
+        else:
+            lines.append("- brak danych")
+
+        lines.append("\nTop 30 produktów (liczba zakupów):")
+        if products:
+            lines.append(", ".join(f"{name} ({cnt}x)" for name, cnt in products))
+        else:
+            lines.append("- brak danych")
+
+        stats_summary = "\n".join(lines)
+        model = resolve_model(self._reasoning_model, tier="reasoning", settings=self._settings)
+        result = await run_tracked_agent(
+            repo=self._agent_runs,
+            user_id=user_id,
+            trigger_type=trigger_type,
+            agent_name="profiler",
+            model=model,
+            call=lambda: synthesize_profile(
+                stats_summary,
+                current_profile=current if current.profile_markdown else None,
+                model=model,
+            ),
+        )
+        await self._profiles.save_profile(user_id, result.output, reset_counter=True)
+        return result.output
+
+    async def maybe_auto_refresh_profile(self, user_id: uuid.UUID) -> bool:
+        """Refresh profile automatically every `AUTO_PROFILE_REFRESH_EVERY` confirmed receipts."""
+        profile = await self._profiles.get_or_create(user_id)
+        if profile.receipts_since_last_update < AUTO_PROFILE_REFRESH_EVERY:
+            return False
+        await self.refresh_profile(user_id, trigger_type="telegram_photo")
+        return True
+
+    async def update_profile_from_chat(
+        self,
+        user_id: uuid.UUID,
+        user_message: str,
+        *,
+        trigger_type: str = "telegram_chat",
+    ) -> UserProfileOutput:
+        """Apply a natural-language preference update from Telegram chat."""
+        current = await self.get_profile(user_id)
+        model = resolve_model(self._reasoning_model, tier="reasoning", settings=self._settings)
+        result = await run_tracked_agent(
+            repo=self._agent_runs,
+            user_id=user_id,
+            trigger_type=trigger_type,
+            agent_name="profiler",
+            model=model,
+            call=lambda: update_profile_from_message(
+                user_message=user_message,
+                current_profile=current,
+                model=model,
+            ),
+        )
+        await self._profiles.save_profile(user_id, result.output, reset_counter=False)
+        return result.output
+
+    async def get_stats(
+        self,
+        user_id: uuid.UUID,
+        *,
+        days: int = 30,
+        now: datetime | None = None,
+    ) -> StatsReport:
+        reference_now = now or datetime.now(UTC)
+        since = reference_now - timedelta(days=days)
+
+        total_spend = await self._receipts.sum_confirmed_spend_last_days(user_id, since=since)
+        raw_stores = await self._receipts.spend_by_store(user_id, since=since)
+        raw_categories = await self._receipts.spend_by_category(user_id, since=since)
+        api_cost = await self._agent_runs.sum_cost_last_days(user_id, days=days, now=reference_now)
+
+        return StatsReport(
+            days=days,
+            total_spend_pln=total_spend,
+            stores=[StoreStat(store=s, visits=v, total_pln=t) for s, v, t in raw_stores[:8]],
+            categories=[CategoryStat(category=c, total_pln=t) for c, t in raw_categories[:8]],
+            api_cost_usd=api_cost,
+        )
+
+    async def set_receipt_status(
+        self,
+        user_id: uuid.UUID,
+        receipt_id: uuid.UUID,
+        status: ReceiptStatus,
+    ) -> bool:
+        """Confirm or reject a receipt (returns False if not found / not owned by user)."""
+        updated = await self._receipts.update_status(receipt_id, user_id, status)
+        if updated is None:
+            return False
+        if status == "confirmed":
+            await self._profiles.increment_receipts_counter(user_id)
+        return True

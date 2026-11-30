@@ -5,6 +5,7 @@ description = "Multimodal AI shopping agent: receipts, pantry photos, purchase c
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "aiogram>=3.34.0",
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
     "pgvector>=0.5.1",

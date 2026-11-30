@@ -7,10 +7,14 @@ and skip cleanly if PostgreSQL is not reachable.
 
 from collections.abc import AsyncIterator
 from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from pydantic_ai.exceptions import ModelNotFoundError, ModelUnavailableError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import RunUsage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -19,7 +23,7 @@ from src.db.models import AgentRun, PantrySnapshot, Receipt, ReceiptItem, User, 
 from src.db.repositories import UserRepository
 from src.services.embeddings import EmbeddingService
 from src.services.ingestion_service import IngestionService
-from src.services.telemetry import estimate_cost_usd
+from src.services.telemetry import estimate_cost_usd, resolve_cost_usd, run_tracked_agent
 
 _FAKE_JPEG = b"\xff\xd8\xff\xe0fake-photo-bytes"
 
@@ -66,10 +70,25 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
 def test_estimate_cost_usd_known_and_unknown_models() -> None:
     # 1M input @ $0.30 + 1M output @ $2.50 = $2.80
-    assert estimate_cost_usd("google-gla:gemini-3.8-flash", 1_000_000, 1_000_000) == Decimal(
-        "2.800000"
-    )
+    assert estimate_cost_usd("google:gemini-3.5-flash", 1_000_000, 1_000_000) == Decimal("2.800000")
     assert estimate_cost_usd("test", 500, 200) == Decimal("0.000000")
+
+
+def test_resolve_cost_usd_prefers_provider_cost_over_fallback() -> None:
+    # Exact cost reported by PydanticAI (`RunUsage.cost`) takes precedence over local table.
+    assert resolve_cost_usd(
+        Decimal("0.00045225"),
+        model_name="google:gemini-3.5-flash",
+        tokens_in=13,
+        tokens_out=118,
+    ) == Decimal("0.000452")
+    # When `RunUsage.cost` is None (e.g. TestModel / custom provider), falls back cleanly.
+    assert resolve_cost_usd(
+        None,
+        model_name="google:gemini-3.5-flash",
+        tokens_in=1_000_000,
+        tokens_out=0,
+    ) == Decimal("0.300000")
 
 
 async def test_embedding_service_returns_none_when_disabled() -> None:
@@ -77,6 +96,70 @@ async def test_embedding_service_returns_none_when_disabled() -> None:
     assert service.enabled is False
     assert await service.embed_texts(["mleko 2%", "chleb"]) == [None, None]
     assert await service.embed_texts([]) == []
+
+
+class _StubRunRepo:
+    def __init__(self) -> None:
+        self.records: list[dict[str, Any]] = []
+
+    async def create(self, **kwargs: Any) -> None:
+        self.records.append(kwargs)
+
+
+async def test_run_tracked_agent_retries_on_transient_503_and_succeeds() -> None:
+    repo = _StubRunRepo()
+    attempts = 0
+
+    async def flaky_call() -> Any:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise ModelUnavailableError(model_name="gemini-3.8-flash", message="503 high demand")
+        return SimpleNamespace(
+            output="ok",
+            usage=RunUsage(input_tokens=10, output_tokens=5, cost=Decimal("0.000100")),
+        )
+
+    res = await run_tracked_agent(
+        repo=repo,  # type: ignore[arg-type]
+        user_id=None,
+        trigger_type="telegram_chat",
+        agent_name="profiler",
+        model="google:gemini-3.8-flash",
+        call=flaky_call,
+        max_transient_retries=2,
+        retry_base_delay_s=0.0,
+    )
+    assert res.output == "ok"
+    assert attempts == 3
+    assert len(repo.records) == 1
+    assert repo.records[0]["status"] == "success"
+    assert repo.records[0]["estimated_cost_usd"] == Decimal("0.000100")
+
+
+async def test_run_tracked_agent_does_not_retry_non_transient_error() -> None:
+    repo = _StubRunRepo()
+    attempts = 0
+
+    async def missing_model_call() -> Any:
+        nonlocal attempts
+        attempts += 1
+        raise ModelNotFoundError(model_name="bad-model", message="404 not found")
+
+    with pytest.raises(ModelNotFoundError):
+        await run_tracked_agent(
+            repo=repo,  # type: ignore[arg-type]
+            user_id=None,
+            trigger_type="telegram_chat",
+            agent_name="profiler",
+            model="google:bad-model",
+            call=missing_model_call,
+            max_transient_retries=2,
+            retry_base_delay_s=0.0,
+        )
+    assert attempts == 1
+    assert len(repo.records) == 1
+    assert repo.records[0]["status"] == "error"
 
 
 # ---------------------------------------------------------------------------

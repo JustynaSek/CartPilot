@@ -31,8 +31,8 @@ class Settings(BaseSettings):
 
     # --- LLM ---
     gemini_api_key: SecretStr | None = None
-    model_fast: str = "google-gla:gemini-3.8-flash"
-    model_reasoning: str = "google-gla:gemini-4-hydrogen"
+    model_fast: str = "google:gemini-3.5-flash"
+    model_reasoning: str = "google:gemini-4-hydrogen"
     model_embedding: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
     embeddings_enabled: bool = True
