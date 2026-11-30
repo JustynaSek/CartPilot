@@ -1,10 +1,13 @@
 """Pure Polish UX message formatters (HTML parse mode, escaped safely)."""
 
+from decimal import Decimal
 from html import escape
 
-from src.domain.schemas import UserProfileOutput
+from src.domain.schemas import ReceiptItemExtraction, UserProfileOutput
 from src.services.ingestion_service import IngestionOutcome
 from src.services.profile_service import CadenceReport, StatsReport
+
+_MAX_PREVIEW_ITEMS = 25
 
 _LEVEL_EMOJI = {
     "high": "🟢",
@@ -18,6 +21,31 @@ _SOURCE_LABEL = {
     "pantry": "Szafka / spiżarnia",
     "groceries": "Zakupy",
 }
+
+
+def _format_receipt_items(items: list[ReceiptItemExtraction]) -> str:
+    """Format a compact list of extracted receipt items (capped for Telegram's 4096 char limit)."""
+    if not items:
+        return ""
+
+    lines = ["\n📋 <b>Odczytane pozycje:</b>"]
+    for item in items[:_MAX_PREVIEW_ITEMS]:
+        name = escape(item.normalized_name)
+        qty_part = ""
+        if item.unit != "szt" or item.quantity != Decimal("1"):
+            qty_str = f"{item.quantity.normalize():f}"
+            qty_part = f" ({qty_str} {escape(item.unit)})"
+        discount_part = (
+            f" <i>(rabat -{item.discount_amount:.2f})</i>"
+            if item.discount_amount > Decimal("0")
+            else ""
+        )
+        lines.append(f"• {name}{qty_part} — <b>{item.total_price:.2f} PLN</b>{discount_part}")
+
+    hidden = len(items) - _MAX_PREVIEW_ITEMS
+    if hidden > 0:
+        lines.append(f"<i>… i jeszcze {hidden} pozycji.</i>")
+    return "\n".join(lines)
 
 
 def format_ingestion_outcome(outcome: IngestionOutcome) -> str:
@@ -54,6 +82,8 @@ def format_ingestion_outcome(outcome: IngestionOutcome) -> str:
         total_str = f"{rec.total_amount:.2f} PLN" if rec.total_amount is not None else "brak"
         items_count = len(rec.items)
 
+        items_block = _format_receipt_items(rec.items)
+
         if outcome.status == "receipt_confirmed":
             badge = "✅ <b>Paragon zapisany</b>"
             if outcome.reflection_used:
@@ -63,6 +93,7 @@ def format_ingestion_outcome(outcome: IngestionOutcome) -> str:
                 f"🏪 Sklep: <b>{store}</b>\n"
                 f"📅 Data: {date_str}\n"
                 f"🧾 Pozycje: {items_count} | Suma: <b>{total_str}</b>"
+                f"{items_block}"
             )
 
         reason = escape(val.reflection_feedback or "Rozbieżność sumy na paragonie.")
@@ -71,7 +102,8 @@ def format_ingestion_outcome(outcome: IngestionOutcome) -> str:
             f"🏪 Sklep: <b>{store}</b>\n"
             f"📅 Data: {date_str}\n"
             f"🧾 Pozycje: {items_count} | Suma pozycji: <b>{val.computed_sum:.2f} PLN</b> "
-            f"| SUMA PLN: <b>{total_str}</b>\n\n"
+            f"| SUMA PLN: <b>{total_str}</b>"
+            f"{items_block}\n\n"
             f"<i>{reason}</i>\n"
             "Co zrobić z tym paragonem?"
         )

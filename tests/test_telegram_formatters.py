@@ -93,6 +93,44 @@ def test_format_ingestion_outcomes_and_html_escaping() -> None:
     )
     assert "wymaga potwierdzenia" in pending_text
     assert "40.00 PLN" in pending_text
+    assert "chleb" in pending_text
+
+    confirmed_text = format_ingestion_outcome(
+        IngestionOutcome(
+            status="receipt_confirmed",
+            receipt_id=uuid.uuid4(),
+            receipt=ReceiptExtraction(
+                store_name="Lidl",
+                purchased_at=datetime(2026, 11, 20, 14, 0, tzinfo=UTC),
+                total_amount=Decimal("14.87"),
+                items=[
+                    ReceiptItemExtraction(
+                        raw_name="POM. MALIN. LUZ",
+                        normalized_name="pomidor malinowy",
+                        category="warzywa",
+                        quantity=Decimal("0.452"),
+                        unit="kg",
+                        total_price=Decimal("9.04"),
+                    ),
+                    ReceiptItemExtraction(
+                        raw_name="BANANY",
+                        normalized_name="banany",
+                        category="owoce",
+                        discount_amount=Decimal("2.00"),
+                        total_price=Decimal("5.83"),
+                    ),
+                ],
+            ),
+            validation=ReceiptValidationResult(
+                is_valid=True,
+                computed_sum=Decimal("14.87"),
+                sum_diff=Decimal("0.00"),
+            ),
+        )
+    )
+    assert "Odczytane pozycje" in confirmed_text
+    assert "pomidor malinowy (0.452 kg) — <b>9.04 PLN</b>" in confirmed_text
+    assert "banany — <b>5.83 PLN</b> <i>(rabat -2.00)</i>" in confirmed_text
 
 
 def test_format_cadence_profile_and_stats() -> None:
