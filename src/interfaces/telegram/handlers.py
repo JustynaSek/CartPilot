@@ -7,6 +7,7 @@ import io
 import logging
 import uuid
 from html import escape
+from pathlib import Path
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatAction
@@ -14,9 +15,11 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import get_settings
 from src.db.models import User
 from src.interfaces.telegram.formatters import (
     format_cadence_report,
+    format_flyer_result,
     format_ingestion_outcome,
     format_profile,
     format_stats,
@@ -27,6 +30,7 @@ from src.interfaces.telegram.keyboards import (
     profile_keyboard,
     receipt_review_keyboard,
 )
+from src.services.flyer_service import FlyerService
 from src.services.ingestion_service import IngestionService
 from src.services.profile_service import ProfileService
 from src.services.telemetry import TRANSIENT_MODEL_ERRORS
@@ -110,6 +114,55 @@ async def handle_photo(
         else None
     )
     await status_msg.edit_text(reply_text, reply_markup=keyboard)
+
+
+@router.message(F.document)
+async def handle_flyer_pdf(
+    message: Message,
+    bot: Bot,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    doc = message.document
+    if doc is None:
+        return
+    is_pdf = (doc.mime_type == "application/pdf") or (
+        bool(doc.file_name) and doc.file_name.lower().endswith(".pdf")
+    )
+    if not is_pdf:
+        await message.answer("📎 Obsługuję wyłącznie zdjęcia oraz pliki PDF z gazetkami.")
+        return
+
+    if current_user.telegram_id not in get_settings().admin_telegram_ids:
+        await message.answer("🔒 Wgrywanie gazetek promocyjnych jest dostępne tylko dla admina.")
+        return
+
+    store_name = (message.caption or "").strip()
+    if not store_name:
+        store_name = Path(doc.file_name or "inne").stem
+
+    await bot.send_chat_action(chat_id=message.chat.id, action=ChatAction.TYPING)
+    status_msg = await message.answer(
+        f"🗞️ Analizuję gazetkę PDF (<b>{escape(store_name)}</b>)... To może potrwać chwilę."
+    )
+
+    buffer = io.BytesIO()
+    await bot.download(doc, destination=buffer)
+    pdf_bytes = buffer.getvalue()
+
+    try:
+        result = await FlyerService(session).ingest_pdf(
+            pdf_bytes=pdf_bytes,
+            store_name=store_name,
+            user_id=current_user.id,
+            trigger_type="telegram_flyer",
+        )
+    except Exception as exc:
+        logger.exception("Flyer PDF ingestion failed for store %s", store_name)
+        await status_msg.edit_text(_format_ai_error(exc))
+        return
+
+    await status_msg.edit_text(format_flyer_result(result))
 
 
 @router.message(Command("co_kupuje"))

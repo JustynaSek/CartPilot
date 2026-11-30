@@ -4,6 +4,7 @@ from decimal import Decimal
 from html import escape
 
 from src.domain.schemas import ReceiptItemExtraction, UserProfileOutput
+from src.services.flyer_service import FlyerPersistResult
 from src.services.ingestion_service import IngestionOutcome
 from src.services.profile_service import CadenceReport, StatsReport
 
@@ -183,3 +184,20 @@ def format_stats(report: StatsReport) -> str:
 
     lines.append(f"\n🤖 Szacowany koszt API: <code>${report.api_cost_usd:.4f}</code>")
     return "\n".join(lines)
+
+
+def format_flyer_result(result: FlyerPersistResult) -> str:
+    """Format PDF flyer ingestion summary for admin Telegram feedback."""
+    dates = (
+        f"{result.valid_from.isoformat()} – {result.valid_to.isoformat()}"
+        if result.valid_from and result.valid_to
+        else "brak dat"
+    )
+    return (
+        "🗞️ <b>Gazetka przetworzona</b>\n"
+        f"🏪 Sklep: <b>{escape(result.store_name)}</b>\n"
+        f"📅 Ważność: {dates}\n"
+        f"📄 Strony: {result.pages_processed} "
+        f"(pominięte niespożywcze: {result.pages_skipped_non_grocery})\n"
+        f"🏷️ Zapisano promocji: <b>{result.offers_saved}</b>"
+    )
