@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Receipt, ReceiptItem
@@ -123,8 +123,6 @@ class ReceiptRepository:
         *,
         since: datetime,
     ) -> Decimal:
-        from sqlalchemy import func
-
         stmt = select(func.coalesce(func.sum(Receipt.total_amount), 0)).where(
             Receipt.user_id == user_id,
             Receipt.status == "confirmed",
@@ -132,3 +130,76 @@ class ReceiptRepository:
         )
         total = await self._session.scalar(stmt)
         return Decimal(str(total))
+
+    async def spend_by_store(
+        self,
+        user_id: uuid.UUID,
+        *,
+        since: datetime | None = None,
+    ) -> list[tuple[str, int, Decimal]]:
+        """Return `(store_normalized, visit_count, total_spend)` for confirmed receipts."""
+        stmt = (
+            select(
+                Receipt.store_normalized,
+                func.count(Receipt.id).label("visits"),
+                func.coalesce(func.sum(Receipt.total_amount), 0).label("total"),
+            )
+            .where(Receipt.user_id == user_id, Receipt.status == "confirmed")
+            .group_by(Receipt.store_normalized)
+            .order_by(func.sum(Receipt.total_amount).desc())
+        )
+        if since is not None:
+            stmt = stmt.where(Receipt.purchased_at >= since)
+        rows = (await self._session.execute(stmt)).all()
+        return [(row.store_normalized, int(row.visits), Decimal(str(row.total))) for row in rows]
+
+    async def spend_by_category(
+        self,
+        user_id: uuid.UUID,
+        *,
+        since: datetime | None = None,
+    ) -> list[tuple[str, Decimal]]:
+        """Return `(category, total_spend)` across confirmed receipt items."""
+        stmt = (
+            select(
+                ReceiptItem.category,
+                func.coalesce(func.sum(ReceiptItem.total_price), 0).label("total"),
+            )
+            .join(Receipt, ReceiptItem.receipt_id == Receipt.id)
+            .where(
+                ReceiptItem.user_id == user_id,
+                Receipt.user_id == user_id,
+                Receipt.status == "confirmed",
+            )
+            .group_by(ReceiptItem.category)
+            .order_by(func.sum(ReceiptItem.total_price).desc())
+        )
+        if since is not None:
+            stmt = stmt.where(Receipt.purchased_at >= since)
+        rows = (await self._session.execute(stmt)).all()
+        return [(row.category, Decimal(str(row.total))) for row in rows]
+
+    async def top_products(
+        self,
+        user_id: uuid.UUID,
+        *,
+        limit: int = 30,
+    ) -> list[tuple[str, int]]:
+        """Return `(normalized_name, purchase_count)` for confirmed receipt items."""
+        stmt = (
+            select(
+                ReceiptItem.normalized_name,
+                func.count(ReceiptItem.id).label("cnt"),
+            )
+            .join(Receipt, ReceiptItem.receipt_id == Receipt.id)
+            .where(
+                ReceiptItem.user_id == user_id,
+                Receipt.user_id == user_id,
+                Receipt.status == "confirmed",
+            )
+            .group_by(ReceiptItem.normalized_name)
+            .order_by(func.count(ReceiptItem.id).desc(), ReceiptItem.normalized_name.asc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(row.normalized_name, int(row.cnt)) for row in rows]
