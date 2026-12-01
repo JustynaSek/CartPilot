@@ -3,7 +3,7 @@
 from decimal import Decimal
 from html import escape
 
-from src.domain.schemas import ReceiptItemExtraction, UserProfileOutput
+from src.domain.schemas import ReceiptItemExtraction, ShoppingAdviceOutput, UserProfileOutput
 from src.services.flyer_service import FlyerPersistResult
 from src.services.ingestion_service import IngestionOutcome
 from src.services.profile_service import CadenceReport, StatsReport
@@ -201,3 +201,33 @@ def format_flyer_result(result: FlyerPersistResult) -> str:
         f"(pominięte niespożywcze: {result.pages_skipped_non_grocery})\n"
         f"🏷️ Zapisano promocji: <b>{result.offers_saved}</b>"
     )
+
+
+def format_shopping_advice(advice: ShoppingAdviceOutput) -> str:
+    """Format Shopping Advisor recommendations for Telegram HTML."""
+    lines = ["🧭 <b>Rekomendacja zakupowa</b>\n", escape(advice.summary_text)]
+
+    if advice.recommended_stores:
+        stores = ", ".join(escape(s) for s in advice.recommended_stores)
+        lines.append(f"\n🏪 <b>Polecane sklepy:</b> {stores}")
+
+    if advice.matched_deals:
+        lines.append("\n🏷️ <b>Znalezione promocje:</b>")
+        for deal in advice.matched_deals[:12]:
+            price_str = f"<b>{deal.promo_price:.2f} PLN</b>" if deal.promo_price is not None else ""
+            parts = [f"• <b>[{escape(deal.store_name)}]</b> {escape(deal.product_name)}"]
+            if price_str:
+                parts.append(f"— {price_str}")
+            if deal.conditions:
+                parts.append(f"<i>({escape(deal.conditions)})</i>")
+            if deal.valid_to:
+                parts.append(f"[do {deal.valid_to.isoformat()}]")
+            line = " ".join(parts)
+            if deal.comparison_note:
+                line += f"\n   ↳ <i>{escape(deal.comparison_note)}</i>"
+            lines.append(line)
+
+    if advice.avoided_store_note:
+        lines.append(f"\nℹ️ <i>{escape(advice.avoided_store_note)}</i>")
+
+    return "\n".join(lines)

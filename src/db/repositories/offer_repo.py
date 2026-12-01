@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,3 +76,46 @@ class OfferRepository:
         if store_names:
             stmt = stmt.where(Offer.store_name.in_(list(store_names)))
         return list(await self._session.scalars(stmt))
+
+    async def search_similar(
+        self,
+        *,
+        query_text: str,
+        query_embedding: list[float] | None = None,
+        on_date: date | None = None,
+        limit: int = 8,
+        max_distance: float = 0.55,
+    ) -> list[tuple[Offer, float | None]]:
+        """Search active offers via `pgvector` cosine distance (with ILIKE fallback)."""
+        target_day = on_date or date.today()
+        active_filter = (Offer.valid_from <= target_day, Offer.valid_to >= target_day)
+
+        if query_embedding is not None:
+            dist_col = Offer.embedding.cosine_distance(query_embedding).label("distance")
+            stmt = (
+                select(Offer, dist_col)
+                .where(*active_filter, Offer.embedding.is_not(None), dist_col <= max_distance)
+                .order_by(dist_col.asc(), Offer.promo_price.asc().nullslast())
+                .limit(limit)
+            )
+            rows = (await self._session.execute(stmt)).all()
+            if rows:
+                return [(row.Offer, float(row.distance)) for row in rows]
+
+        # Text fallback when embeddings are disabled or no vector hit within threshold.
+        pattern = f"%{query_text.strip()}%"
+        fallback_stmt = (
+            select(Offer)
+            .where(
+                *active_filter,
+                or_(
+                    Offer.normalized_name.ilike(pattern),
+                    Offer.product_name.ilike(pattern),
+                    Offer.category.ilike(pattern),
+                ),
+            )
+            .order_by(Offer.promo_price.asc().nullslast())
+            .limit(limit)
+        )
+        offers = list(await self._session.scalars(fallback_stmt))
+        return [(offer, None) for offer in offers]

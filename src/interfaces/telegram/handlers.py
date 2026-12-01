@@ -22,6 +22,7 @@ from src.interfaces.telegram.formatters import (
     format_flyer_result,
     format_ingestion_outcome,
     format_profile,
+    format_shopping_advice,
     format_stats,
 )
 from src.interfaces.telegram.keyboards import (
@@ -30,6 +31,7 @@ from src.interfaces.telegram.keyboards import (
     profile_keyboard,
     receipt_review_keyboard,
 )
+from src.services.advisor_service import AdvisorService
 from src.services.flyer_service import FlyerService
 from src.services.ingestion_service import IngestionService
 from src.services.profile_service import ProfileService
@@ -67,10 +69,12 @@ async def handle_start(message: Message, session: AsyncSession) -> None:
         await message.answer(
             f"👋 Cześć, <b>{display_name}</b>! Konto CartPilot jest aktywne.\n\n"
             "Wyślij zdjęcie paragonu lub lodówki, albo użyj komend:\n"
+            "• /gdzie_kupic — doradca zakupowy na bazie gazetek i Twojej historii\n"
             "• /co_kupuje — co się kończy i najczęstsze zakupy\n"
             "• /profil — Twój profil zakupowy\n"
             "• /statystyki — wydatki z ostatnich 30 dni\n\n"
-            "Możesz też napisać zwykłą wiadomość, np. <i>„unikam Biedronki”</i>."
+            "Możesz też napisać zwykłą wiadomość, np. <i>„kończy mi się czekolada, gdzie dziś "
+            "pojechać?”</i> albo <i>„unikam Biedronki”</i>."
         )
     else:
         await message.answer(
@@ -165,6 +169,31 @@ async def handle_flyer_pdf(
     await status_msg.edit_text(format_flyer_result(result))
 
 
+@router.message(Command("gdzie_kupic"))
+async def handle_gdzie_kupic(
+    message: Message,
+    bot: Bot,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    raw = (message.text or "").removeprefix("/gdzie_kupic").strip()
+    question = (
+        raw
+        if raw
+        else "Co dzisiaj warto kupić i do którego sklepu najlepiej pojechać na podstawie "
+        "moich kończących się produktów i aktualnych promocji?"
+    )
+    await bot.send_chat_action(chat_id=message.chat.id, action=ChatAction.TYPING)
+    status_msg = await message.answer("🧭 Sprawdzam promocje, Twój profil i historię zakupów...")
+    try:
+        advice = await AdvisorService(session).get_advice(current_user.id, question)
+    except Exception as exc:
+        logger.exception("Advisor failed for user %s", current_user.id)
+        await status_msg.edit_text(_format_ai_error(exc))
+        return
+    await status_msg.edit_text(format_shopping_advice(advice))
+
+
 @router.message(Command("co_kupuje"))
 async def handle_co_kupuje(
     message: Message,
@@ -254,13 +283,20 @@ async def handle_plain_text(
     if not message.text:
         return
     await bot.send_chat_action(chat_id=message.chat.id, action=ChatAction.TYPING)
+    advisor_service = AdvisorService(session)
     try:
+        routed = await advisor_service.classify_intent(current_user.id, message.text)
+        if routed.intent == "advice":
+            advice = await advisor_service.get_advice(current_user.id, message.text)
+            await message.answer(format_shopping_advice(advice))
+            return
+
         updated = await ProfileService(session).update_profile_from_chat(
             current_user.id,
             message.text,
         )
     except Exception as exc:
-        logger.exception("Chat profile update failed for user %s", current_user.id)
+        logger.exception("Chat handling failed for user %s", current_user.id)
         await message.answer(_format_ai_error(exc))
         return
     await message.answer(
