@@ -209,3 +209,30 @@ class FlyerPageExtraction(BaseModel):
     is_non_grocery_page: bool = False
     offers: list[OfferExtraction] = Field(default_factory=list)
     notes: str | None = None
+
+
+class ChatIntent(BaseModel):
+    """Output of the lightweight chat intent router (`chat_router`)."""
+
+    intent: Literal["advice", "profile_update"]
+    reason: str = Field(min_length=1)
+
+
+class MatchedDeal(BaseModel):
+    """Single promotional deal highlighted by the Advisor agent."""
+
+    store_name: str
+    product_name: str
+    promo_price: Decimal | None = None
+    conditions: str | None = None
+    valid_to: date | None = None
+    comparison_note: str | None = None
+
+
+class ShoppingAdviceOutput(BaseModel):
+    """Structured recommendation returned by the Shopping Advisor agent."""
+
+    summary_text: str = Field(min_length=1)
+    recommended_stores: list[str] = Field(default_factory=list)
+    matched_deals: list[MatchedDeal] = Field(default_factory=list)
+    avoided_store_note: str | None = None

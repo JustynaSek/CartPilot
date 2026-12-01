@@ -63,9 +63,15 @@ np. „z aplikacją Lidl Plus”, „z kartą Moja Biedronka”, „przy zakupie
    - Jeśli pojedyncza oferta na stronie ma inne daty (np. „TYLKO W PIĄTEK 5.12” lub \
 „SUPER SOBOTA”), wpisz je w `offer.valid_from` / `offer.valid_to`. W przeciwnym razie zostaw \
 `null` (odziedziczy daty strony lub okładki).
-4. NORMALIZACJA NAZW:
+4. NORMALIZACJA NAZW I WARIANTY Z OPAKOWAŃ:
    - `product_name`: pełna nazwa z gazetki wraz z marką i gramaturą (np. „Łosoś atlantycki \
 filet ze skórą 300 g”).
+   - WARIANTY NA ZDJĘCIU OPAKOWANIA: jeśli tekst mówi ogólnie „różne rodzaje” / „różne smaki” \
+albo na zdjęciach opakowań widać wyraźne warianty (np. gatunki sera „Tylżycki, Mozzarella, Edam” \
+lub etykiety „bez laktozy”, „bez cukru”, „bio”, „protein”), dopisz je w nawiasie do \
+`product_name` (np. „Ser w plastrach SM Mlekpol 150 g (Tylżycki, Mozzarella, Edam)”, \
+„Mleko zagęszczone Gostyń 500 g (także bez laktozy)”). Nie zgaduj, jeśli napis na opakowaniu \
+jest nieczytelny.
    - `normalized_name`: naturalna, zwięzła polska nazwa słownikowa małymi literami, **z pełnymi \
 polskimi znakami diakrytycznymi** (`żelki`, `ser żółty`, `wędzonka`), bez marki i gramatury — \
 tak aby pasowała do nazw z paragonów (np. „filet z łososia”, „mleko 2%”, „pomidor malinowy”).

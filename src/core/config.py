@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     model_fast: str = "google:gemini-3.5-flash"
     model_reasoning: str = "google:gemini-4-hydrogen"
     model_flyer: str | None = None
+    model_fallback: str | None = "google:gemini-3.5-flash-lite"
     model_embedding: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
     embeddings_enabled: bool = True

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Receipt, ReceiptItem
@@ -203,3 +203,88 @@ class ReceiptRepository:
         )
         rows = (await self._session.execute(stmt)).all()
         return [(row.normalized_name, int(row.cnt)) for row in rows]
+
+    async def find_recent_prices(
+        self,
+        user_id: uuid.UUID,
+        *,
+        query_text: str,
+        query_embedding: list[float] | None = None,
+        limit: int = 5,
+        max_distance: float = 0.45,
+    ) -> list[dict[str, object]]:
+        """Find the user's recent confirmed purchase prices for a product (vector + ILIKE)."""
+        base_filter = (
+            ReceiptItem.user_id == user_id,
+            Receipt.user_id == user_id,
+            Receipt.status == "confirmed",
+        )
+
+        if query_embedding is not None:
+            dist_col = ReceiptItem.embedding.cosine_distance(query_embedding).label("distance")
+            stmt = (
+                select(
+                    ReceiptItem.normalized_name,
+                    Receipt.store_normalized,
+                    ReceiptItem.total_price,
+                    ReceiptItem.unit_price,
+                    ReceiptItem.quantity,
+                    ReceiptItem.unit,
+                    Receipt.purchased_at,
+                    dist_col,
+                )
+                .join(Receipt, ReceiptItem.receipt_id == Receipt.id)
+                .where(*base_filter, ReceiptItem.embedding.is_not(None), dist_col <= max_distance)
+                .order_by(dist_col.asc(), Receipt.purchased_at.desc())
+                .limit(limit)
+            )
+            rows = (await self._session.execute(stmt)).all()
+            if rows:
+                return [
+                    {
+                        "normalized_name": r.normalized_name,
+                        "store": r.store_normalized,
+                        "total_price": str(r.total_price),
+                        "unit_price": str(r.unit_price) if r.unit_price is not None else None,
+                        "quantity": str(r.quantity),
+                        "unit": r.unit,
+                        "purchased_at": r.purchased_at.date().isoformat(),
+                    }
+                    for r in rows
+                ]
+
+        pattern = f"%{query_text.strip()}%"
+        fallback_stmt = (
+            select(
+                ReceiptItem.normalized_name,
+                Receipt.store_normalized,
+                ReceiptItem.total_price,
+                ReceiptItem.unit_price,
+                ReceiptItem.quantity,
+                ReceiptItem.unit,
+                Receipt.purchased_at,
+            )
+            .join(Receipt, ReceiptItem.receipt_id == Receipt.id)
+            .where(
+                *base_filter,
+                or_(
+                    ReceiptItem.normalized_name.ilike(pattern),
+                    ReceiptItem.raw_name.ilike(pattern),
+                ),
+            )
+            .order_by(Receipt.purchased_at.desc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(fallback_stmt)).all()
+        return [
+            {
+                "normalized_name": r.normalized_name,
+                "store": r.store_normalized,
+                "total_price": str(r.total_price),
+                "unit_price": str(r.unit_price) if r.unit_price is not None else None,
+                "quantity": str(r.quantity),
+                "unit": r.unit,
+                "purchased_at": r.purchased_at.date().isoformat(),
+            }
+            for r in rows
+        ]
