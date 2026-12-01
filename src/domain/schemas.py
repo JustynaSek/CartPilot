@@ -224,7 +224,9 @@ class MatchedDeal(BaseModel):
     store_name: str
     product_name: str
     promo_price: Decimal | None = None
+    unit_price_text: str | None = None
     conditions: str | None = None
+    valid_from: date | None = None
     valid_to: date | None = None
     comparison_note: str | None = None
 

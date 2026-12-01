@@ -1,9 +1,16 @@
 """Pure Polish UX message formatters (HTML parse mode, escaped safely)."""
 
+from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from html import escape
 
-from src.domain.schemas import ReceiptItemExtraction, ShoppingAdviceOutput, UserProfileOutput
+from src.domain.schemas import (
+    MatchedDeal,
+    ReceiptItemExtraction,
+    ShoppingAdviceOutput,
+    UserProfileOutput,
+)
 from src.services.flyer_service import FlyerPersistResult
 from src.services.ingestion_service import IngestionOutcome
 from src.services.profile_service import CadenceReport, StatsReport
@@ -203,29 +210,62 @@ def format_flyer_result(result: FlyerPersistResult) -> str:
     )
 
 
-def format_shopping_advice(advice: ShoppingAdviceOutput) -> str:
-    """Format Shopping Advisor recommendations for Telegram HTML."""
-    lines = ["🧭 <b>Rekomendacja zakupowa</b>\n", escape(advice.summary_text)]
+def format_shopping_advice_compact(advice: ShoppingAdviceOutput) -> str:
+    """Short mobile-first summary shown by default (fits on 1 phone screen)."""
+    lines = ["🧭 <b>Plan zakupów</b>\n", escape(advice.summary_text)]
 
     if advice.recommended_stores:
-        stores = ", ".join(escape(s) for s in advice.recommended_stores)
-        lines.append(f"\n🏪 <b>Polecane sklepy:</b> {stores}")
+        stores = ", ".join(escape(s.replace("_", " ").title()) for s in advice.recommended_stores)
+        lines.append(f"\n🏪 <b>Sklepy:</b> {stores}")
+
+    if advice.avoided_store_note:
+        lines.append(f"\nℹ️ <i>{escape(advice.avoided_store_note)}</i>")
+
+    return "\n".join(lines)
+
+
+def format_shopping_advice(
+    advice: ShoppingAdviceOutput,
+    *,
+    today: date | None = None,
+) -> str:
+    """Format Shopping Advisor recommendations grouped by store for crisp Telegram readability."""
+    ref_day = today or date.today()
+    lines = ["🧭 <b>Plan zakupów</b>\n", escape(advice.summary_text)]
 
     if advice.matched_deals:
-        lines.append("\n🏷️ <b>Znalezione promocje:</b>")
-        for deal in advice.matched_deals[:12]:
-            price_str = f"<b>{deal.promo_price:.2f} PLN</b>" if deal.promo_price is not None else ""
-            parts = [f"• <b>[{escape(deal.store_name)}]</b> {escape(deal.product_name)}"]
-            if price_str:
-                parts.append(f"— {price_str}")
-            if deal.conditions:
-                parts.append(f"<i>({escape(deal.conditions)})</i>")
-            if deal.valid_to:
-                parts.append(f"[do {deal.valid_to.isoformat()}]")
-            line = " ".join(parts)
-            if deal.comparison_note:
-                line += f"\n   ↳ <i>{escape(deal.comparison_note)}</i>"
-            lines.append(line)
+        by_store: dict[str, list[MatchedDeal]] = defaultdict(list)
+        for deal in advice.matched_deals[:14]:
+            by_store[deal.store_name].append(deal)
+
+        for store, deals in by_store.items():
+            store_title = escape(store.replace("_", " ").upper())
+            lines.append(f"\n🏪 <b>{store_title}</b>")
+            for deal in deals:
+                is_upcoming = deal.valid_from is not None and deal.valid_from > ref_day
+                prefix = "⏳ " if is_upcoming else "• "
+                price_bits: list[str] = []
+                if deal.promo_price is not None:
+                    price_bits.append(f"<b>{deal.promo_price:.2f} zł</b>")
+                if deal.unit_price_text:
+                    price_bits.append(f"<i>({escape(deal.unit_price_text)})</i>")
+
+                date_part = ""
+                if is_upcoming and deal.valid_from is not None:
+                    date_part = f" [od {deal.valid_from.strftime('%d.%m')}]"
+                elif deal.valid_to is not None:
+                    date_part = f" [do {deal.valid_to.strftime('%d.%m')}]"
+
+                price_str = f" — {' '.join(price_bits)}" if price_bits else ""
+                lines.append(f"{prefix}{escape(deal.product_name)}{price_str}{date_part}")
+
+                if deal.conditions:
+                    lines.append(f"   ↳ <i>{escape(deal.conditions)}</i>")
+                if deal.comparison_note:
+                    lines.append(f"   ↳ {escape(deal.comparison_note)}")
+    elif advice.recommended_stores:
+        stores = ", ".join(escape(s.replace("_", " ")) for s in advice.recommended_stores)
+        lines.append(f"\n🏪 <b>Polecane sklepy:</b> {stores}")
 
     if advice.avoided_store_note:
         lines.append(f"\nℹ️ <i>{escape(advice.avoided_store_note)}</i>")

@@ -20,7 +20,11 @@ from src.domain.schemas import (
     ShoppingAdviceOutput,
     UserProfileOutput,
 )
-from src.interfaces.telegram.formatters import format_shopping_advice
+from src.interfaces.telegram.formatters import (
+    format_shopping_advice,
+    format_shopping_advice_compact,
+)
+from src.interfaces.telegram.keyboards import AdviceDetailsCallback, advice_details_keyboard
 from src.services.advisor_service import AdvisorService
 
 
@@ -61,26 +65,52 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
 def test_format_shopping_advice() -> None:
     advice = ShoppingAdviceOutput(
-        summary_text="Najlepiej pojechać dzisiaj do Aldi po czekoladę.",
-        recommended_stores=["aldi", "lidl"],
+        summary_text="Najlepiej za kilogram wychodzi Ci czekolada Choceur w Aldi (42,45 zł/kg).",
+        recommended_stores=["aldi", "delikatesy_centrum"],
         matched_deals=[
             MatchedDeal(
                 store_name="aldi",
                 product_name="Choceur Czekolada 200 g",
-                promo_price=Decimal("8.99"),
+                promo_price=Decimal("8.49"),
+                unit_price_text="42,45 zł/kg",
                 conditions="-50% na co drugi produkt",
+                valid_from=date(2026, 11, 30),
                 valid_to=date(2026, 12, 6),
-                comparison_note="Taniej niż ostatnio (11.99 PLN).",
-            )
+            ),
+            MatchedDeal(
+                store_name="delikatesy_centrum",
+                product_name="Oliwa Sansa 1 l",
+                promo_price=Decimal("19.99"),
+                unit_price_text="19,99 zł/l",
+                valid_from=date(2026, 12, 3),
+                valid_to=date(2026, 12, 9),
+            ),
         ],
         avoided_store_note="W Biedronce też jest promocja, ale wiem, że jej unikasz.",
     )
-    html = format_shopping_advice(advice)
-    assert "Rekomendacja zakupowa" in html
+    html = format_shopping_advice(advice, today=date(2026, 12, 1))
+    assert "Plan zakupów" in html
+    assert "ALDI" in html
+    assert "DELIKATESY CENTRUM" in html
     assert "Choceur Czekolada 200 g" in html
-    assert "8.99 PLN" in html
+    assert "8.49 zł" in html
+    assert "42,45 zł/kg" in html
+    assert "⏳ Oliwa Sansa 1 l" in html
+    assert "[od 03.12]" in html
     assert "-50% na co drugi produkt" in html
     assert "unikasz" in html
+
+    compact = format_shopping_advice_compact(advice)
+    assert "Plan zakupów" in compact
+    assert "Choceur" in compact
+    assert "Oliwa Sansa" not in compact  # details stay hidden until user clicks expand
+
+    kb = advice_details_keyboard("abc123", expanded=False)
+    cb_data = kb.inline_keyboard[0][0].callback_data
+    assert cb_data is not None
+    unpacked = AdviceDetailsCallback.unpack(cb_data)
+    assert unpacked.token == "abc123"
+    assert unpacked.mode == "full"
 
 
 async def test_offer_repo_pgvector_similarity_and_ilike_fallback(
@@ -149,6 +179,42 @@ async def test_offer_repo_pgvector_similarity_and_ilike_fallback(
     )
     assert len(text_hits) == 1
     assert text_hits[0][0].store_name == "lidl"
+
+    # Upcoming offer starting tomorrow (+1 day) is returned by default lookahead_days=3,
+    # whereas an offer starting in 10 days is excluded.
+    tomorrow_offer = resolve_offer(
+        OfferExtraction(
+            product_name="Czekolada od jutra",
+            normalized_name="czekolada jutrzejsza",
+            category="slodycze_i_przekaski",
+            promo_price=Decimal("4.99"),
+        ),
+        store_name="delikatesy_centrum",
+        default_valid_from=date(2099, 6, 16),
+        default_valid_to=date(2099, 6, 22),
+    )
+    far_future_offer = resolve_offer(
+        OfferExtraction(
+            product_name="Czekolada za 10 dni",
+            normalized_name="czekolada daleka",
+            category="slodycze_i_przekaski",
+            promo_price=Decimal("3.99"),
+        ),
+        store_name="delikatesy_centrum",
+        default_valid_from=date(2099, 6, 25),
+        default_valid_to=date(2099, 6, 30),
+    )
+    await repo.upsert_offers([tomorrow_offer, far_future_offer])
+
+    upcoming_hits = await repo.search_similar(
+        query_text="czekolada",
+        query_embedding=None,
+        on_date=today,
+        lookahead_days=3,
+    )
+    names = {offer.normalized_name for offer, _ in upcoming_hits}
+    assert "czekolada jutrzejsza" in names
+    assert "czekolada daleka" not in names
 
 
 async def test_advisor_service_router_and_tool_use_end_to_end(

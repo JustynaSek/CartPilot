@@ -1,7 +1,7 @@
 """Promotional offers repository (`offers` table — shared across all users)."""
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -83,12 +83,14 @@ class OfferRepository:
         query_text: str,
         query_embedding: list[float] | None = None,
         on_date: date | None = None,
+        lookahead_days: int = 3,
         limit: int = 8,
         max_distance: float = 0.55,
     ) -> list[tuple[Offer, float | None]]:
-        """Search active offers via `pgvector` cosine distance (with ILIKE fallback)."""
+        """Search active and upcoming offers (up to `lookahead_days` ahead) via `pgvector`."""
         target_day = on_date or date.today()
-        active_filter = (Offer.valid_from <= target_day, Offer.valid_to >= target_day)
+        latest_start = target_day + timedelta(days=max(lookahead_days, 0))
+        active_filter = (Offer.valid_from <= latest_start, Offer.valid_to >= target_day)
 
         if query_embedding is not None:
             dist_col = Offer.embedding.cosine_distance(query_embedding).label("distance")
