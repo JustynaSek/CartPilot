@@ -2,9 +2,40 @@
 
 from functools import lru_cache
 from typing import Annotated
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def normalize_asyncpg_url(raw_url: str) -> str:
+    """Convert standard `postgresql://` URLs (e.g. Neon, Railway) to `asyncpg`-compatible form.
+
+    - Upgrades `postgresql://` / `postgres://` scheme to `postgresql+asyncpg://`.
+    - Translates `sslmode=require` -> `ssl=require` and drops `channel_binding`
+      (which `asyncpg` does not accept as a keyword argument).
+    """
+    parts = urlsplit(raw_url.strip())
+    scheme = parts.scheme
+    if scheme in ("postgres", "postgresql"):
+        scheme = "postgresql+asyncpg"
+
+    query_items = []
+    has_ssl = False
+    for key, val in parse_qsl(parts.query, keep_blank_values=True):
+        lowered = key.lower()
+        if lowered == "channel_binding":
+            continue
+        if lowered == "sslmode":
+            if not has_ssl:
+                query_items.append(("ssl", val))
+                has_ssl = True
+            continue
+        if lowered == "ssl":
+            has_ssl = True
+        query_items.append((key, val))
+
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment))
 
 
 class Settings(BaseSettings):
@@ -57,7 +88,7 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         """Async SQLAlchemy URL (driver: asyncpg)."""
         if self.database_url_override:
-            return self.database_url_override
+            return normalize_asyncpg_url(self.database_url_override)
         password = self.postgres_password.get_secret_value()
         return (
             f"postgresql+asyncpg://{self.postgres_user}:{password}"
