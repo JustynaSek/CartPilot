@@ -16,6 +16,11 @@ class ProfileActionCallback(CallbackData, prefix="prof"):
     action: Literal["refresh"]
 
 
+class AdviceDetailsCallback(CallbackData, prefix="adv"):
+    token: str
+    mode: Literal["full", "short"]
+
+
 def receipt_review_keyboard(receipt_id: uuid.UUID) -> InlineKeyboardMarkup:
     """Human-in-the-loop buttons shown when a receipt still has a sum mismatch after Reflection."""
     rid = str(receipt_id)
@@ -47,3 +52,18 @@ def profile_keyboard() -> InlineKeyboardMarkup:
             ]
         ]
     )
+
+
+def advice_details_keyboard(token: str, *, expanded: bool = False) -> InlineKeyboardMarkup:
+    """Toggle button between compact mobile summary and full store-grouped deal list."""
+    if expanded:
+        btn = InlineKeyboardButton(
+            text="🔽 Zwiń szczegóły",
+            callback_data=AdviceDetailsCallback(token=token, mode="short").pack(),
+        )
+    else:
+        btn = InlineKeyboardButton(
+            text="📋 Pokaż szczegóły i ceny",
+            callback_data=AdviceDetailsCallback(token=token, mode="full").pack(),
+        )
+    return InlineKeyboardMarkup(inline_keyboard=[[btn]])

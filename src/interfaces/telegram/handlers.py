@@ -17,17 +17,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import get_settings
 from src.db.models import User
+from src.domain.schemas import ShoppingAdviceOutput
 from src.interfaces.telegram.formatters import (
     format_cadence_report,
     format_flyer_result,
     format_ingestion_outcome,
     format_profile,
     format_shopping_advice,
+    format_shopping_advice_compact,
     format_stats,
 )
 from src.interfaces.telegram.keyboards import (
+    AdviceDetailsCallback,
     ProfileActionCallback,
     ReceiptReviewCallback,
+    advice_details_keyboard,
     profile_keyboard,
     receipt_review_keyboard,
 )
@@ -39,6 +43,19 @@ from src.services.telemetry import TRANSIENT_MODEL_ERRORS
 
 logger = logging.getLogger(__name__)
 router = Router(name="cartpilot")
+
+# Bounded in-memory cache for expandable advice details (keyed by short token, user-scoped).
+_ADVICE_CACHE: dict[str, tuple[uuid.UUID, ShoppingAdviceOutput]] = {}
+_MAX_ADVICE_CACHE = 50
+
+
+def _store_advice(user_id: uuid.UUID, advice: ShoppingAdviceOutput) -> str:
+    if len(_ADVICE_CACHE) >= _MAX_ADVICE_CACHE:
+        oldest_key = next(iter(_ADVICE_CACHE))
+        _ADVICE_CACHE.pop(oldest_key, None)
+    token = uuid.uuid4().hex[:10]
+    _ADVICE_CACHE[token] = (user_id, advice)
+    return token
 
 
 def _format_ai_error(exc: Exception) -> str:
@@ -191,7 +208,9 @@ async def handle_gdzie_kupic(
         logger.exception("Advisor failed for user %s", current_user.id)
         await status_msg.edit_text(_format_ai_error(exc))
         return
-    await status_msg.edit_text(format_shopping_advice(advice))
+    token = _store_advice(current_user.id, advice)
+    keyboard = advice_details_keyboard(token, expanded=False) if advice.matched_deals else None
+    await status_msg.edit_text(format_shopping_advice_compact(advice), reply_markup=keyboard)
 
 
 @router.message(Command("co_kupuje"))
@@ -273,6 +292,31 @@ async def handle_profile_refresh_callback(
         )
 
 
+@router.callback_query(AdviceDetailsCallback.filter())
+async def handle_advice_details_callback(
+    callback: CallbackQuery,
+    callback_data: AdviceDetailsCallback,
+    current_user: User,
+) -> None:
+    cached = _ADVICE_CACHE.get(callback_data.token)
+    if cached is None or cached[0] != current_user.id:
+        await callback.answer(
+            "Szczegóły wygasły po restarcie bota — zadaj pytanie ponownie.",
+            show_alert=True,
+        )
+        return
+
+    _, advice = cached
+    expanded = callback_data.mode == "full"
+    text = format_shopping_advice(advice) if expanded else format_shopping_advice_compact(advice)
+    await callback.answer()
+    if isinstance(callback.message, Message):
+        await callback.message.edit_text(
+            text,
+            reply_markup=advice_details_keyboard(callback_data.token, expanded=expanded),
+        )
+
+
 @router.message(F.text & ~F.text.startswith("/"))
 async def handle_plain_text(
     message: Message,
@@ -288,7 +332,11 @@ async def handle_plain_text(
         routed = await advisor_service.classify_intent(current_user.id, message.text)
         if routed.intent == "advice":
             advice = await advisor_service.get_advice(current_user.id, message.text)
-            await message.answer(format_shopping_advice(advice))
+            token = _store_advice(current_user.id, advice)
+            keyboard = (
+                advice_details_keyboard(token, expanded=False) if advice.matched_deals else None
+            )
+            await message.answer(format_shopping_advice_compact(advice), reply_markup=keyboard)
             return
 
         updated = await ProfileService(session).update_profile_from_chat(

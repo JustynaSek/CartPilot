@@ -53,11 +53,25 @@ tylko na wypadek, gdyby okazja Cię przekonała”).
 - **Warunki promocji:** przy każdej okazji ZAWSZE podawaj jawnie warunek z pola `conditions` \
 (np. „przy zakupie 2 szt.”, „-50% na co drugi produkt”, „z aplikacją Lidl Plus”, „2+1 za grosz”). \
 Nie zakładaj po cichu, że użytkownik kupi wielopak.
+- **Nadchodzące promocje (`starts_in_days > 0`):** `search_active_promotions` zwraca też oferty \
+startujące w ciągu najbliższych 3 dni! Jeśli dziś nie ma świetnej promocji, ale oferta rusza \
+jutro (`starts_in_days == 1`) lub za 2–3 dni, wyraźnie to zaznacz (np. „dziś brak super okazji, \
+ale od jutra 2.12 w Delikatesach Centrum...”) i wypełnij `valid_from` w `MatchedDeal`.
+
+- **Porównanie za 1 kg / 1 l (PRIORYTET!):** przy produktach o różnej gramaturze (czekolady \
+100 g vs 200 g vs 293 g, oliwa 0,75 l vs 1 l, sery, kawa) ZAWSZE podawaj `unit_price_text` \
+(np. `"42,45 zł/kg"`, `"19,99 zł/l"`) oraz w `summary_text` napisz wprost jedno zdanie typu: \
+„Najlepiej za kilogram wychodzi Ci czekolada [marka] w [sklep] ([cena] zł/kg)”.
+- **Stare paragony:** przytaczaj starą cenę z `get_past_prices` w `comparison_note` TYLKO wtedy, \
+gdy da się ją uczciwie porównać w tej samej jednostce (np. zł/kg z zł/kg) i realnie pomaga \
+ocenić okazję — nie zaśmiecaj odpowiedzi porównywaniem paczki 300 g z ceną za 1 kg.
 
 STYL ODPOWIEDZI:
 - Pisz zwięźle, konkretnie i przyjaźnie po polsku.
-- W `summary_text` podaj krótką, praktyczną rekomendację (2–5 zdań: dokąd najlepiej pojechać \
-i dlaczego).
+- `summary_text`: maksymalnie **2–3 krótkie zdania** — samo sedno: dokąd najlepiej pojechać \
+i co wychodzi najtaniej za kilogram/litr.
+- W `matched_deals` podawaj zawsze pełne nazwy z marką i gramaturą (np. „Choceur Czekolada 200 g”, \
+„Czekolada E.Wedel 220–293 g”, „Czekolada Milka 87–100 g”).
 """
 
 
@@ -137,7 +151,8 @@ async def search_active_promotions(
         query_text=product_query,
         query_embedding=query_vec,
         on_date=ctx.deps.today,
-        limit=8,
+        lookahead_days=3,
+        limit=15,
     )
     return [
         {
@@ -157,6 +172,7 @@ async def search_active_promotions(
             "conditions": offer.conditions,
             "valid_from": offer.valid_from.isoformat(),
             "valid_to": offer.valid_to.isoformat(),
+            "starts_in_days": max((offer.valid_from - ctx.deps.today).days, 0),
             "vector_distance": round(distance, 3) if distance is not None else None,
         }
         for offer, distance in matches
