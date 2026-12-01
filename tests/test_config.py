@@ -20,6 +20,18 @@ def test_database_url_override(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _settings().database_url == "postgresql+asyncpg://x:y@z:5/db"
 
 
+def test_neon_database_url_is_normalized_for_asyncpg(monkeypatch: pytest.MonkeyPatch) -> None:
+    neon_url = (
+        "postgresql://neondb_owner:secret@ep-cool-123.eu-central-1.aws.neon.tech/"
+        "neondb?sslmode=require&channel_binding=require"
+    )
+    monkeypatch.setenv("CARTPILOT_DATABASE_URL", neon_url)
+    assert _settings().database_url == (
+        "postgresql+asyncpg://neondb_owner:secret@ep-cool-123.eu-central-1.aws.neon.tech/"
+        "neondb?ssl=require"
+    )
+
+
 def test_admin_ids_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ADMIN_TELEGRAM_IDS", "123, 456,")
     assert _settings().admin_telegram_ids == [123, 456]

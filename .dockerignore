@@ -1,0 +1,32 @@
+# Secrets & local config (NEVER bake into Docker image)
+.env
+.env.*
+!.env.example
+
+# Git & IDE
+.git/
+.gitignore
+.idea/
+.vscode/
+
+# Python caches & local virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Private media, local flyers & eval artifacts
+local_receipts/
+local_flyers/
+tmp/
+evals/
+tests/
+docs/
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
