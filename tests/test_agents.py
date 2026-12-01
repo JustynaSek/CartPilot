@@ -62,19 +62,37 @@ def _output_tool_response(info: AgentInfo, payload: dict[str, object]) -> ModelR
 def test_models_registry_reads_from_settings_and_respects_override() -> None:
     custom = Settings(
         _env_file=None,  # type: ignore[call-arg]
-        model_fast="google-gla:custom-fast",
+        model_fast="google:custom-fast",
         model_reasoning="anthropic:custom-reasoning",
+        model_fallback=None,
         model_embedding="custom-embed-001",
     )
-    assert get_fast_model(custom) == "google-gla:custom-fast"
+    assert get_fast_model(custom) == "google:custom-fast"
     assert get_reasoning_model(custom) == "anthropic:custom-reasoning"
     assert get_embedding_model(custom) == "custom-embed-001"
 
-    assert resolve_model(tier="fast", settings=custom) == "google-gla:custom-fast"
+    assert resolve_model(tier="fast", settings=custom) == "google:custom-fast"
     assert resolve_model(tier="reasoning", settings=custom) == "anthropic:custom-reasoning"
 
     override = TestModel()
     assert resolve_model(override, tier="fast", settings=custom) is override
+
+
+async def test_fallback_model_recovers_from_503_unavailable() -> None:
+    from pydantic_ai import Agent
+    from pydantic_ai.exceptions import ModelUnavailableError
+    from pydantic_ai.models.fallback import FallbackModel
+
+    def failing_primary(_m: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        raise ModelUnavailableError(model_name="gemini-4-hydrogen", message="503 high demand")
+
+    fallback_model = FallbackModel(
+        FunctionModel(failing_primary),
+        TestModel(custom_output_text="backup-ok"),
+        fallback_on=(ModelUnavailableError,),
+    )
+    res = await Agent(fallback_model).run("ping")
+    assert res.output == "backup-ok"
 
 
 async def test_classify_image_with_test_model_and_binary_content() -> None:

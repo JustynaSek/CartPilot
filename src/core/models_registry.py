@@ -6,12 +6,26 @@ so no agent module ever hardcodes a model name or provider.
 
 from typing import Literal
 
+from pydantic_ai.exceptions import (
+    ModelOverloadedError,
+    ModelServerError,
+    ModelTimeoutError,
+    ModelUnavailableError,
+)
 from pydantic_ai.models import Model
+from pydantic_ai.models.fallback import FallbackModel
 
 from src.core.config import Settings, get_settings
 
 ModelRef = Model | str
 ModelTier = Literal["fast", "reasoning", "flyer"]
+
+_FALLBACK_ON: tuple[type[Exception], ...] = (
+    ModelUnavailableError,
+    ModelOverloadedError,
+    ModelTimeoutError,
+    ModelServerError,
+)
 
 
 def get_fast_model(settings: Settings | None = None) -> str:
@@ -41,11 +55,19 @@ def resolve_model(
     tier: ModelTier = "fast",
     settings: Settings | None = None,
 ) -> ModelRef:
-    """Resolve an explicit model override (e.g. `TestModel` in tests) or fall back to config."""
+    """Resolve an explicit override or build a `FallbackModel` for transient 503 resilience."""
     if override is not None:
         return override
+
+    cfg = settings or get_settings()
     if tier == "reasoning":
-        return get_reasoning_model(settings)
-    if tier == "flyer":
-        return get_flyer_model(settings)
-    return get_fast_model(settings)
+        primary = get_reasoning_model(cfg)
+    elif tier == "flyer":
+        primary = get_flyer_model(cfg)
+    else:
+        primary = get_fast_model(cfg)
+
+    fallback = (cfg.model_fallback or "").strip() or None
+    if fallback is not None and fallback != primary:
+        return FallbackModel(primary, fallback, fallback_on=_FALLBACK_ON)
+    return primary

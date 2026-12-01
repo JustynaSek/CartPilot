@@ -77,7 +77,12 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
 
 def test_flyer_model_registry_falls_back_to_fast() -> None:
-    s_default = Settings(_env_file=None, model_fast="google:gemini-3.5-flash", model_flyer=None)  # type: ignore[call-arg]
+    s_default = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        model_fast="google:gemini-3.5-flash",
+        model_flyer=None,
+        model_fallback=None,
+    )
     assert get_flyer_model(s_default) == "google:gemini-3.5-flash"
     assert resolve_model(tier="flyer", settings=s_default) == "google:gemini-3.5-flash"
 
@@ -85,7 +90,9 @@ def test_flyer_model_registry_falls_back_to_fast() -> None:
         _env_file=None,  # type: ignore[call-arg]
         model_fast="google:gemini-3.5-flash",
         model_flyer="google:gemini-3.5-flash-lite",
+        model_fallback="google:gemini-3.5-flash-lite",
     )
+    # Same primary and fallback -> returns plain string without redundant FallbackModel wrapper
     assert resolve_model(tier="flyer", settings=s_custom) == "google:gemini-3.5-flash-lite"
 
 
@@ -221,14 +228,15 @@ async def test_flyer_service_ingests_deduplicates_and_upserts_idempotently(
         flyer_model=FunctionModel(fake_flyer_vision),
     )
 
-    # Run 1
+    # Run 1 (use an isolated store name & trigger_type so real DB rows never interfere)
     res1 = await service.ingest_pdf(
         pdf_bytes=pdf_bytes,
-        store_name="Lidl",
+        store_name="Test Lidl Isolated",
+        trigger_type="test_flyer_isolated",
         reference_date=date(2026, 12, 1),
         dpi=72,
     )
-    assert res1.store_name == "lidl"
+    assert res1.store_name == "test_lidl_isolated"
     assert res1.pages_processed == 3
     assert res1.pages_skipped_non_grocery == 1
     assert res1.offers_saved == 3
@@ -238,14 +246,15 @@ async def test_flyer_service_ingests_deduplicates_and_upserts_idempotently(
     # Run 2 (re-uploading same flyer must UPSERT without creating duplicates)
     res2 = await service.ingest_pdf(
         pdf_bytes=pdf_bytes,
-        store_name="Lidl",
+        store_name="Test Lidl Isolated",
+        trigger_type="test_flyer_isolated",
         reference_date=date(2026, 12, 1),
         dpi=72,
     )
     assert res2.offers_saved == 3
 
     active = await OfferRepository(db_session).list_active(
-        store_names=["lidl"], on_date=date(2026, 12, 3)
+        store_names=["test_lidl_isolated"], on_date=date(2026, 12, 3)
     )
     assert len(active) == 3
     assert {o.normalized_name for o in active} == {
@@ -254,10 +263,17 @@ async def test_flyer_service_ingests_deduplicates_and_upserts_idempotently(
         "słodycze kinder",
     }
 
-    db_offers = list(await db_session.scalars(select(Offer).where(Offer.store_name == "lidl")))
+    db_offers = list(
+        await db_session.scalars(select(Offer).where(Offer.store_name == "test_lidl_isolated"))
+    )
     assert len(db_offers) == 3
 
     runs = list(
-        await db_session.scalars(select(AgentRun).where(AgentRun.agent_name == "flyer_vision"))
+        await db_session.scalars(
+            select(AgentRun).where(
+                AgentRun.agent_name == "flyer_vision",
+                AgentRun.trigger_type == "test_flyer_isolated",
+            )
+        )
     )
     assert len(runs) == 6  # 3 pages x 2 runs
