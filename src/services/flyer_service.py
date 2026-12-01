@@ -106,9 +106,13 @@ class FlyerService:
         summary = await provider.fetch_offers()
 
         vectors: list[list[float] | None] = []
-        names = [offer.normalized_name for offer in summary.offers]
-        for start in range(0, len(names), _EMBED_BATCH_SIZE):
-            chunk = names[start : start + _EMBED_BATCH_SIZE]
+        # Embed both normalized_name and product_name so vector search matches generic terms
+        # ("napój gazowany") as well as specific brands/variants ("Mirinda", "bez laktozy").
+        embed_inputs = [
+            f"{offer.normalized_name} — {offer.product_name}" for offer in summary.offers
+        ]
+        for start in range(0, len(embed_inputs), _EMBED_BATCH_SIZE):
+            chunk = embed_inputs[start : start + _EMBED_BATCH_SIZE]
             vectors.extend(await self._embeddings.embed_texts(chunk))
 
         saved_count = await self._offers.upsert_offers(summary.offers, vectors)
