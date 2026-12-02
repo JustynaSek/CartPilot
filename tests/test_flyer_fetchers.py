@@ -20,6 +20,7 @@ from src.providers.fetchers import (
     is_likely_non_grocery,
 )
 from src.providers.fetchers.aldi import AldiFetcher
+from src.providers.fetchers.biedronka import BiedronkaFetcher, parse_biedronka_leaflet_json
 from src.providers.fetchers.delikatesy_centrum import DelikatesyCentrumFetcher
 from src.providers.fetchers.dino import DinoFetcher
 from src.providers.fetchers.kaufland import KauflandFetcher
@@ -53,9 +54,10 @@ def _mock_client(routes: dict[str, httpx.Response]) -> httpx.AsyncClient:
 # ---------------------------------------------------------------------------
 # 1. Registry & helper tests
 # ---------------------------------------------------------------------------
-def test_registry_returns_all_six_fetchers_and_rejects_unknown() -> None:
+def test_registry_returns_all_seven_fetchers_and_rejects_unknown() -> None:
     all_fetchers = get_fetchers()
     assert {f.store_name for f in all_fetchers} == {
+        "biedronka",
         "kaufland",
         "lidl",
         "dino",
@@ -355,3 +357,70 @@ async def test_sync_service_dry_run_filters_expired_and_non_grocery() -> None:
         "Stara gazetka": "skipped_expired",
         "Barek Kauflandu": "skipped_non_grocery",
     }
+
+
+# ---------------------------------------------------------------------------
+# 4. Biedronka leaflet JSON parser & fetcher (mocked Playwright, zero network)
+# ---------------------------------------------------------------------------
+def test_parse_biedronka_leaflet_json_prefers_ordered_mobile_pages() -> None:
+    payload = {
+        "images_desktop": [
+            {"page": 0, "images": ["", "https://cdn/desktop-0.png"]},
+        ],
+        "images_mobile": [
+            {"page": 2, "image": "https://cdn/mobile-2.png"},
+            {"page": 0, "image": "https://cdn/mobile-0.png"},
+            {"page": 1, "image": "https://cdn/mobile-1.png"},
+        ],
+    }
+    assert parse_biedronka_leaflet_json(payload) == [
+        "https://cdn/mobile-0.png",
+        "https://cdn/mobile-1.png",
+        "https://cdn/mobile-2.png",
+    ]
+
+
+def test_parse_biedronka_leaflet_json_falls_back_to_desktop() -> None:
+    payload = {
+        "images_desktop": [
+            {"page": 1, "images": ["https://cdn/p2.png", "https://cdn/p3.png"]},
+            {"page": 0, "images": ["", "https://cdn/p1.png"]},
+        ],
+    }
+    assert parse_biedronka_leaflet_json(payload) == [
+        "https://cdn/p1.png",
+        "https://cdn/p2.png",
+        "https://cdn/p3.png",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_biedronka_fetcher_skips_playwright_for_non_grocery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    html = """
+    <a href="https://www.biedronka.pl/pl/press,id,abc123,title,oferta-tygodniowa#page=1">Food</a>
+    <a href="https://www.biedronka.pl/pl/press,id,home99,title,home-od-21-11">Home</a>
+    """
+    browsed_ids: list[str] = []
+
+    async def _fake_capture(
+        press_urls: list[tuple[str, str, str]], *, timeout_ms: int = 30_000
+    ) -> dict[str, list[str]]:
+        browsed_ids.extend(pid for pid, _slug, _url in press_urls)
+        return {"abc123": ["https://cdn/p1.png", "https://cdn/p2.png"]}
+
+    monkeypatch.setattr(
+        "src.providers.fetchers.biedronka._capture_leaflet_pages_via_playwright",
+        _fake_capture,
+    )
+    async with _mock_client(
+        {"https://www.biedronka.pl/pl/gazetki": httpx.Response(200, text=html)}
+    ) as client:
+        flyers = await BiedronkaFetcher().discover(client)
+
+    assert browsed_ids == ["abc123"]
+    by_key = {f.source_key: f for f in flyers}
+    assert by_key["home99"].is_likely_non_grocery is True
+    assert by_key["abc123"].is_likely_non_grocery is False
+    assert by_key["abc123"].page_image_urls == ["https://cdn/p1.png", "https://cdn/p2.png"]

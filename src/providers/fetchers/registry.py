@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.providers.fetchers.aldi import AldiFetcher
 from src.providers.fetchers.base import FlyerFetcher
+from src.providers.fetchers.biedronka import BiedronkaFetcher
 from src.providers.fetchers.delikatesy_centrum import DelikatesyCentrumFetcher
 from src.providers.fetchers.dino import DinoFetcher
 from src.providers.fetchers.kaufland import KauflandFetcher
@@ -11,6 +12,7 @@ from src.providers.fetchers.lidl import LidlFetcher
 from src.providers.fetchers.stokrotka import StokrotkaFetcher
 
 FETCHERS: dict[str, FlyerFetcher] = {
+    "biedronka": BiedronkaFetcher(),
     "kaufland": KauflandFetcher(),
     "lidl": LidlFetcher(),
     "dino": DinoFetcher(),
