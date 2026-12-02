@@ -258,3 +258,28 @@ class AgentRun(Base):
 
 
 Index("idx_agent_runs_user_date", AgentRun.user_id, AgentRun.created_at.desc())
+
+
+# ---------------------------------------------------------------------------
+# 8. Automated flyer ingestion tracker (prevents duplicate Gemini spend)
+# ---------------------------------------------------------------------------
+class IngestedFlyer(Base):
+    __tablename__ = "ingested_flyers"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    store_name: Mapped[str] = mapped_column(String(80))
+    flyer_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    title: Mapped[str] = mapped_column(String(255))
+    source_url: Mapped[str] = mapped_column(Text)
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+    pages_processed: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    offers_saved: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    ingested_at: Mapped[datetime] = _created_at()
+
+
+Index(
+    "idx_ingested_flyers_store_date",
+    IngestedFlyer.store_name,
+    IngestedFlyer.ingested_at.desc(),
+)

@@ -14,7 +14,12 @@ from src.core.config import Settings, get_settings
 from src.core.models_registry import ModelRef, resolve_model
 from src.db.repositories import AgentRunRepository, OfferRepository
 from src.domain.schemas import FlyerPageExtraction
-from src.providers.pdf_flyer_provider import PdfFlyerVisionProvider
+from src.providers.base import FlyerIngestionSummary
+from src.providers.pdf_flyer_provider import (
+    ImagePagesFlyerVisionProvider,
+    PageCallRunner,
+    PdfFlyerVisionProvider,
+)
 from src.services.embeddings import EmbeddingService
 from src.services.telemetry import run_tracked_agent
 
@@ -63,21 +68,13 @@ class FlyerService:
         self._embeddings = embedding_service or EmbeddingService(self._settings)
         self._flyer_model = flyer_model
 
-    async def ingest_pdf(
+    def _build_tracked_runner(
         self,
         *,
-        pdf_bytes: bytes,
-        store_name: str,
-        user_id: uuid.UUID | None = None,
-        trigger_type: str = "cli_flyer",
-        reference_date: date | None = None,
-        dpi: int = 150,
-        max_pages: int | None = None,
-        page_numbers: Sequence[int] | None = None,
-        max_concurrency: int = 3,
-    ) -> FlyerPersistResult:
-        """Render, parse, embed, and upsert all grocery offers from a PDF flyer."""
-        model = resolve_model(self._flyer_model, tier="flyer", settings=self._settings)
+        model: ModelRef,
+        user_id: uuid.UUID | None,
+        trigger_type: str,
+    ) -> PageCallRunner:
         safe_run_repo = _SerializedRunRepo(self._agent_runs)
 
         async def _tracked_page_call(
@@ -92,19 +89,9 @@ class FlyerService:
                 call=call,
             )
 
-        provider = PdfFlyerVisionProvider(
-            pdf_bytes=pdf_bytes,
-            store_name=store_name,
-            reference_date=reference_date,
-            dpi=dpi,
-            max_pages=max_pages,
-            page_numbers=page_numbers,
-            max_concurrency=max_concurrency,
-            model=model,
-            page_runner=_tracked_page_call,
-        )
-        summary = await provider.fetch_offers()
+        return _tracked_page_call
 
+    async def _persist_summary(self, summary: FlyerIngestionSummary) -> FlyerPersistResult:
         vectors: list[list[float] | None] = []
         # Embed both normalized_name and product_name so vector search matches generic terms
         # ("napój gazowany") as well as specific brands/variants ("Mirinda", "bez laktozy").
@@ -124,3 +111,71 @@ class FlyerService:
             valid_from=summary.valid_from,
             valid_to=summary.valid_to,
         )
+
+    async def ingest_pdf(
+        self,
+        *,
+        pdf_bytes: bytes,
+        store_name: str,
+        user_id: uuid.UUID | None = None,
+        trigger_type: str = "cli_flyer",
+        reference_date: date | None = None,
+        default_valid_from: date | None = None,
+        default_valid_to: date | None = None,
+        dpi: int = 150,
+        max_pages: int | None = None,
+        page_numbers: Sequence[int] | None = None,
+        max_concurrency: int = 3,
+    ) -> FlyerPersistResult:
+        """Render, parse, embed, and upsert all grocery offers from a PDF flyer."""
+        model = resolve_model(self._flyer_model, tier="flyer", settings=self._settings)
+        runner = self._build_tracked_runner(
+            model=model, user_id=user_id, trigger_type=trigger_type
+        )
+        provider = PdfFlyerVisionProvider(
+            pdf_bytes=pdf_bytes,
+            store_name=store_name,
+            reference_date=reference_date,
+            default_valid_from=default_valid_from,
+            default_valid_to=default_valid_to,
+            dpi=dpi,
+            max_pages=max_pages,
+            page_numbers=page_numbers,
+            max_concurrency=max_concurrency,
+            model=model,
+            page_runner=runner,
+        )
+        summary = await provider.fetch_offers()
+        return await self._persist_summary(summary)
+
+    async def ingest_page_images(
+        self,
+        *,
+        pages: Sequence[tuple[int, bytes]],
+        store_name: str,
+        user_id: uuid.UUID | None = None,
+        trigger_type: str = "auto_flyer",
+        reference_date: date | None = None,
+        default_valid_from: date | None = None,
+        default_valid_to: date | None = None,
+        max_concurrency: int = 3,
+        media_type: str = "image/jpeg",
+    ) -> FlyerPersistResult:
+        """Parse, embed, and upsert all grocery offers from pre-rendered page images."""
+        model = resolve_model(self._flyer_model, tier="flyer", settings=self._settings)
+        runner = self._build_tracked_runner(
+            model=model, user_id=user_id, trigger_type=trigger_type
+        )
+        provider = ImagePagesFlyerVisionProvider(
+            pages=pages,
+            store_name=store_name,
+            reference_date=reference_date,
+            default_valid_from=default_valid_from,
+            default_valid_to=default_valid_to,
+            max_concurrency=max_concurrency,
+            model=model,
+            page_runner=runner,
+            media_type=media_type,
+        )
+        summary = await provider.fetch_offers()
+        return await self._persist_summary(summary)
