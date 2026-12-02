@@ -18,6 +18,8 @@ import os
 from src.core.config import get_settings
 from src.core.database import SessionFactory, dispose_engine
 from src.providers.fetchers import FETCHERS
+from src.services.flyer_alerts import build_freshness_alert_html, send_telegram_alert
+from src.services.flyer_service import FlyerService
 from src.services.flyer_sync_service import FlyerSyncService
 
 
@@ -54,6 +56,33 @@ async def _run(args: argparse.Namespace) -> None:
                     dpi=args.dpi,
                     max_concurrency=args.concurrency,
                 )
+                if args.notify_owner and not args.dry_run:
+                    freshness = await FlyerService(session, settings=settings).get_store_freshness(
+                        monitored_stores=store_names or sorted(FETCHERS)
+                    )
+                    item_errors = [
+                        f"{i.store_name}/{i.title}: {i.error_message}"
+                        for i in report.items
+                        if i.status == "error" and i.error_message
+                    ]
+                    alert_html = build_freshness_alert_html(
+                        freshness,
+                        store_errors=report.store_errors,
+                        item_errors=item_errors,
+                    )
+                    owner_id = settings.effective_owner_telegram_id
+                    if alert_html and owner_id and settings.telegram_bot_token:
+                        sent = await send_telegram_alert(
+                            bot_token=settings.telegram_bot_token.get_secret_value(),
+                            chat_id=owner_id,
+                            text=alert_html,
+                        )
+                        print(f"\nOwner freshness alert sent={sent} (chat_id={owner_id})")
+                    elif alert_html:
+                        print(
+                            "\nStale/error alert detected, but OWNER_TELEGRAM_ID or "
+                            "TELEGRAM_BOT_TOKEN is not configured — skipping Telegram alert."
+                        )
     finally:
         if not (args.dry_run and args.no_db):
             await dispose_engine()
@@ -130,6 +159,11 @@ def main() -> None:
     parser.add_argument("--dpi", type=int, default=150, help="PDF render DPI (default: 150)")
     parser.add_argument("--concurrency", type=int, default=3, help="Max concurrent Vision calls")
     parser.add_argument("--model", default=None, help="Optional model override")
+    parser.add_argument(
+        "--notify-owner",
+        action="store_true",
+        help="Send a private Telegram alert to OWNER_TELEGRAM_ID if any store is stale or failed.",
+    )
     args = parser.parse_args()
     asyncio.run(_run(args))
 

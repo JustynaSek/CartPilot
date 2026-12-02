@@ -1,10 +1,12 @@
 """Pure Polish UX message formatters (HTML parse mode, escaped safely)."""
 
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from html import escape
 
+from src.db.repositories.offer_repo import StoreFreshness
 from src.domain.schemas import (
     MatchedDeal,
     ReceiptItemExtraction,
@@ -270,4 +272,29 @@ def format_shopping_advice(
     if advice.avoided_store_note:
         lines.append(f"\nℹ️ <i>{escape(advice.avoided_store_note)}</i>")
 
+    return "\n".join(lines)
+
+
+def format_store_freshness(freshness: Sequence[StoreFreshness]) -> str:
+    """Format `/gazetki` owner status report across all monitored supermarket chains."""
+    lines = ["📰 <b>Status gazetek promocyjnych</b>", ""]
+    stale_count = 0
+    for row in freshness:
+        label = escape(row.store_name.replace("_", " ").title())
+        if row.is_stale:
+            stale_count += 1
+            lines.append(f"⚠️ <b>{label}</b> — brak aktywnych ofert")
+        else:
+            until = (
+                f" (do {row.latest_valid_to.strftime('%d.%m.%Y')})"
+                if row.latest_valid_to
+                else ""
+            )
+            lines.append(f"✅ <b>{label}</b> — {row.active_offers} ofert{until}")
+
+    lines.append("")
+    if stale_count == 0:
+        lines.append("Wszystkie monitorowane sieci mają aktualne gazetki.")
+    else:
+        lines.append(f"⚠️ Sklepy wymagające aktualizacji: <b>{stale_count}</b>.")
     return "\n".join(lines)

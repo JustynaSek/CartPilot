@@ -26,6 +26,7 @@ from src.interfaces.telegram.formatters import (
     format_shopping_advice,
     format_shopping_advice_compact,
     format_stats,
+    format_store_freshness,
 )
 from src.interfaces.telegram.keyboards import (
     AdviceDetailsCallback,
@@ -241,6 +242,20 @@ async def handle_statystyki(
 ) -> None:
     report = await ProfileService(session).get_stats(current_user.id, days=30)
     await message.answer(format_stats(report))
+
+
+@router.message(Command("gazetki"))
+async def handle_gazetki(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    owner_id = get_settings().effective_owner_telegram_id
+    if owner_id is None or message.from_user is None or message.from_user.id != owner_id:
+        await message.answer("🔒 Ta komenda jest dostępna tylko dla właściciela bota.")
+        return
+    freshness = await FlyerService(session).get_store_freshness()
+    await message.answer(format_store_freshness(freshness))
 
 
 @router.callback_query(ReceiptReviewCallback.filter())
