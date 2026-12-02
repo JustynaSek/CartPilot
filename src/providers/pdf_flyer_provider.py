@@ -64,6 +64,98 @@ async def _direct_runner(
     return await call()
 
 
+async def _extract_offers_from_pages(
+    *,
+    pages: list[tuple[int, bytes]],
+    store_name: str,
+    reference_date: date,
+    max_concurrency: int,
+    model: ModelRef | None,
+    runner: PageCallRunner,
+    media_type: str = "image/jpeg",
+    default_valid_from: date | None = None,
+    default_valid_to: date | None = None,
+) -> FlyerIngestionSummary:
+    """Shared Vision extraction pipeline over `(page_num, image_bytes)` pairs."""
+    if not pages:
+        return FlyerIngestionSummary(store_name=store_name, pages_processed=0)
+
+    fallback_from = default_valid_from or reference_date
+    fallback_to = default_valid_to or (reference_date + timedelta(days=6))
+
+    # Process the first page first to discover cover-level validity dates.
+    first_page_num, first_bytes = pages[0]
+    first_res = await runner(
+        lambda: extract_flyer_page(
+            first_bytes,
+            store_name=store_name,
+            page_number=first_page_num,
+            reference_year=reference_date.year,
+            default_valid_from=default_valid_from,
+            default_valid_to=default_valid_to,
+            media_type=media_type,
+            model=model,
+        )
+    )
+    cover_from = first_res.output.page_valid_from or fallback_from
+    cover_to = first_res.output.page_valid_to or fallback_to
+
+    page_extractions: list[FlyerPageExtraction] = [first_res.output]
+
+    # Process remaining pages with bounded concurrency (`asyncio.Semaphore`).
+    if len(pages) > 1:
+        semaphore = asyncio.Semaphore(max(1, max_concurrency))
+
+        async def _parse_one(page_num: int, img_bytes: bytes) -> FlyerPageExtraction:
+            async with semaphore:
+                res = await runner(
+                    lambda: extract_flyer_page(
+                        img_bytes,
+                        store_name=store_name,
+                        page_number=page_num,
+                        reference_year=reference_date.year,
+                        default_valid_from=cover_from,
+                        default_valid_to=cover_to,
+                        media_type=media_type,
+                        model=model,
+                    )
+                )
+                return res.output
+
+        rest = await asyncio.gather(
+            *(_parse_one(p_num, p_bytes) for p_num, p_bytes in pages[1:])
+        )
+        page_extractions.extend(rest)
+
+    # Deduplicate across pages by `source_hash`.
+    unique_offers: dict[str, ResolvedOffer] = {}
+    skipped_non_grocery = 0
+
+    for page_out in page_extractions:
+        if page_out.is_non_grocery_page and not page_out.offers:
+            skipped_non_grocery += 1
+            continue
+        page_from = page_out.page_valid_from or cover_from
+        page_to = page_out.page_valid_to or cover_to
+        for raw_offer in page_out.offers:
+            resolved = resolve_offer(
+                raw_offer,
+                store_name=store_name,
+                default_valid_from=page_from,
+                default_valid_to=page_to,
+            )
+            unique_offers[resolved.source_hash] = resolved
+
+    return FlyerIngestionSummary(
+        store_name=store_name,
+        pages_processed=len(pages),
+        pages_skipped_non_grocery=skipped_non_grocery,
+        offers=list(unique_offers.values()),
+        valid_from=cover_from,
+        valid_to=cover_to,
+    )
+
+
 class PdfFlyerVisionProvider:
     """`OfferProvider` that turns a PDF flyer into deduplicated `ResolvedOffer` items."""
 
@@ -73,6 +165,8 @@ class PdfFlyerVisionProvider:
         pdf_bytes: bytes,
         store_name: str,
         reference_date: date | None = None,
+        default_valid_from: date | None = None,
+        default_valid_to: date | None = None,
         dpi: int = 150,
         max_pages: int | None = None,
         page_numbers: Sequence[int] | None = None,
@@ -83,6 +177,8 @@ class PdfFlyerVisionProvider:
         self._pdf_bytes = pdf_bytes
         self._store_name = normalize_store_name(store_name)
         self._reference_date = reference_date or date.today()
+        self._default_valid_from = default_valid_from
+        self._default_valid_to = default_valid_to
         self._dpi = dpi
         self._max_pages = max_pages
         self._page_numbers = page_numbers
@@ -98,78 +194,54 @@ class PdfFlyerVisionProvider:
             page_numbers=self._page_numbers,
             max_pages=self._max_pages,
         )
-        if not pages:
-            return FlyerIngestionSummary(store_name=self._store_name, pages_processed=0)
-
-        fallback_from = self._reference_date
-        fallback_to = self._reference_date + timedelta(days=6)
-
-        # Process the first page first to discover cover-level validity dates.
-        first_page_num, first_bytes = pages[0]
-        first_res = await self._runner(
-            lambda: extract_flyer_page(
-                first_bytes,
-                store_name=self._store_name,
-                page_number=first_page_num,
-                reference_year=self._reference_date.year,
-                media_type="image/jpeg",
-                model=self._model,
-            )
-        )
-        cover_from = first_res.output.page_valid_from or fallback_from
-        cover_to = first_res.output.page_valid_to or fallback_to
-
-        page_extractions: list[FlyerPageExtraction] = [first_res.output]
-
-        # Process remaining pages with bounded concurrency (`asyncio.Semaphore`).
-        if len(pages) > 1:
-            semaphore = asyncio.Semaphore(self._max_concurrency)
-
-            async def _parse_one(page_num: int, img_bytes: bytes) -> FlyerPageExtraction:
-                async with semaphore:
-                    res = await self._runner(
-                        lambda: extract_flyer_page(
-                            img_bytes,
-                            store_name=self._store_name,
-                            page_number=page_num,
-                            reference_year=self._reference_date.year,
-                            default_valid_from=cover_from,
-                            default_valid_to=cover_to,
-                            media_type="image/jpeg",
-                            model=self._model,
-                        )
-                    )
-                    return res.output
-
-            rest = await asyncio.gather(
-                *(_parse_one(p_num, p_bytes) for p_num, p_bytes in pages[1:])
-            )
-            page_extractions.extend(rest)
-
-        # Deduplicate across pages by `source_hash`.
-        unique_offers: dict[str, ResolvedOffer] = {}
-        skipped_non_grocery = 0
-
-        for page_out in page_extractions:
-            if page_out.is_non_grocery_page and not page_out.offers:
-                skipped_non_grocery += 1
-                continue
-            page_from = page_out.page_valid_from or cover_from
-            page_to = page_out.page_valid_to or cover_to
-            for raw_offer in page_out.offers:
-                resolved = resolve_offer(
-                    raw_offer,
-                    store_name=self._store_name,
-                    default_valid_from=page_from,
-                    default_valid_to=page_to,
-                )
-                unique_offers[resolved.source_hash] = resolved
-
-        return FlyerIngestionSummary(
+        return await _extract_offers_from_pages(
+            pages=pages,
             store_name=self._store_name,
-            pages_processed=len(pages),
-            pages_skipped_non_grocery=skipped_non_grocery,
-            offers=list(unique_offers.values()),
-            valid_from=cover_from,
-            valid_to=cover_to,
+            reference_date=self._reference_date,
+            max_concurrency=self._max_concurrency,
+            model=self._model,
+            runner=self._runner,
+            media_type="image/jpeg",
+            default_valid_from=self._default_valid_from,
+            default_valid_to=self._default_valid_to,
+        )
+
+
+class ImagePagesFlyerVisionProvider:
+    """`OfferProvider` for flyers fetched as individual page images (e.g. Aldi, Biedronka)."""
+
+    def __init__(
+        self,
+        *,
+        pages: Sequence[tuple[int, bytes]],
+        store_name: str,
+        reference_date: date | None = None,
+        default_valid_from: date | None = None,
+        default_valid_to: date | None = None,
+        max_concurrency: int = 3,
+        model: ModelRef | None = None,
+        page_runner: PageCallRunner | None = None,
+        media_type: str = "image/jpeg",
+    ) -> None:
+        self._pages = list(pages)
+        self._store_name = normalize_store_name(store_name)
+        self._reference_date = reference_date or date.today()
+        self._default_valid_from = default_valid_from
+        self._default_valid_to = default_valid_to
+        self._max_concurrency = max(1, max_concurrency)
+        self._model = model
+        self._runner = page_runner or _direct_runner
+        self._media_type = media_type
+
+    async def fetch_offers(self) -> FlyerIngestionSummary:
+        return await _extract_offers_from_pages(
+            pages=self._pages,
+            store_name=self._store_name,
+            reference_date=self._reference_date,
+            max_concurrency=self._max_concurrency,
+            model=self._model,
+            runner=self._runner,
+            media_type=self._media_type,
+            default_valid_from=self._default_valid_from,
+            default_valid_to=self._default_valid_to,
         )

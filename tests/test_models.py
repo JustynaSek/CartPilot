@@ -13,6 +13,7 @@ EXPECTED_TABLES = {
     "pantry_snapshots",
     "offers",
     "agent_runs",
+    "ingested_flyers",
 }
 
 
