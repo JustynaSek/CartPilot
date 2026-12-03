@@ -84,6 +84,13 @@ class Settings(BaseSettings):
             return [value]
         return value
 
+    @field_validator("owner_telegram_id", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @property
     def effective_owner_telegram_id(self) -> int | None:
         """Return the sole Telegram ID that should receive private owner/ops alerts."""
