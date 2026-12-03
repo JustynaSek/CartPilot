@@ -19,6 +19,7 @@ from src.db.repositories import (
     ProfileRepository,
     ReceiptRepository,
     ReceiptStatus,
+    UserCostRow,
     UserRepository,
 )
 from src.domain.cadence import calculate_cadence, get_restock_candidates
@@ -236,3 +237,26 @@ class ProfileService:
         if status == "confirmed":
             await self._profiles.increment_receipts_counter(user_id)
         return True
+
+    async def is_briefing_enabled(self, user_id: uuid.UUID) -> bool:
+        """Return whether proactive shopping briefings are enabled for `user_id`."""
+        user = await self._users.get_by_id(user_id)
+        if user is None or not user.notification_prefs:
+            return False
+        return bool(user.notification_prefs.get("proactive_briefing", False))
+
+    async def set_briefing_enabled(self, user_id: uuid.UUID, enabled: bool) -> bool:
+        """Enable or disable proactive shopping briefings in `users.notification_prefs`."""
+        merged = await self._users.update_notification_prefs(
+            user_id, {"proactive_briefing": enabled}
+        )
+        return bool(merged.get("proactive_briefing", False))
+
+    async def get_family_cost_breakdown(
+        self,
+        *,
+        days: int = 30,
+        now: datetime | None = None,
+    ) -> list[UserCostRow]:
+        """Owner-only per-user + background API cost summary for the last `days` days."""
+        return await self._agent_runs.cost_breakdown_by_user(days=days, now=now)

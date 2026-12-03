@@ -3,12 +3,27 @@
 from collections.abc import Sequence
 from datetime import date, timedelta
 
-from sqlalchemy import or_, select
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Offer
 from src.domain.offer_utils import ResolvedOffer
+
+
+class StoreFreshness(BaseModel):
+    """Summary of active promotional offers for a single monitored supermarket chain."""
+
+    model_config = ConfigDict(frozen=True)
+
+    store_name: str
+    active_offers: int = 0
+    latest_valid_to: date | None = None
+
+    @property
+    def is_stale(self) -> bool:
+        return self.active_offers == 0
 
 
 class OfferRepository:
@@ -121,3 +136,34 @@ class OfferRepository:
         )
         offers = list(await self._session.scalars(fallback_stmt))
         return [(offer, None) for offer in offers]
+
+    async def get_store_freshness(
+        self,
+        monitored_stores: Sequence[str],
+        *,
+        on_date: date | None = None,
+    ) -> list[StoreFreshness]:
+        """Return active offer count and latest `valid_to` for each monitored store."""
+        target_day = on_date or date.today()
+        stmt = (
+            select(
+                Offer.store_name,
+                func.count(Offer.id).label("active_offers"),
+                func.max(Offer.valid_to).label("latest_valid_to"),
+            )
+            .where(Offer.valid_to >= target_day)
+            .group_by(Offer.store_name)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        by_store = {
+            row.store_name: StoreFreshness(
+                store_name=row.store_name,
+                active_offers=int(row.active_offers),
+                latest_valid_to=row.latest_valid_to,
+            )
+            for row in rows
+        }
+        return [
+            by_store.get(store, StoreFreshness(store_name=store))
+            for store in monitored_stores
+        ]

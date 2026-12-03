@@ -1,10 +1,13 @@
 """Pure Polish UX message formatters (HTML parse mode, escaped safely)."""
 
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from html import escape
 
+from src.db.repositories.agent_run_repo import UserCostRow
+from src.db.repositories.offer_repo import StoreFreshness
 from src.domain.schemas import (
     MatchedDeal,
     ReceiptItemExtraction,
@@ -270,4 +273,93 @@ def format_shopping_advice(
     if advice.avoided_store_note:
         lines.append(f"\nℹ️ <i>{escape(advice.avoided_store_note)}</i>")
 
+    return "\n".join(lines)
+
+
+def format_store_freshness(freshness: Sequence[StoreFreshness]) -> str:
+    """Format `/gazetki` owner status report across all monitored supermarket chains."""
+    lines = ["📰 <b>Status gazetek promocyjnych</b>", ""]
+    stale_count = 0
+    for row in freshness:
+        label = escape(row.store_name.replace("_", " ").title())
+        if row.is_stale:
+            stale_count += 1
+            lines.append(f"⚠️ <b>{label}</b> — brak aktywnych ofert")
+        else:
+            until = (
+                f" (do {row.latest_valid_to.strftime('%d.%m.%Y')})"
+                if row.latest_valid_to
+                else ""
+            )
+            lines.append(f"✅ <b>{label}</b> — {row.active_offers} ofert{until}")
+
+    lines.append("")
+    if stale_count == 0:
+        lines.append("Wszystkie monitorowane sieci mają aktualne gazetki.")
+    else:
+        lines.append(f"⚠️ Sklepy wymagające aktualizacji: <b>{stale_count}</b>.")
+    return "\n".join(lines)
+
+
+def format_notifications_settings(*, enabled: bool) -> str:
+    """Format `/powiadomienia` status screen for proactive shopping briefings."""
+    status = "🔔 <b>Włączone</b>" if enabled else "🔕 <b>Wyłączone</b>"
+    return (
+        "⚙️ <b>Proaktywne powiadomienia zakupowe</b>\n\n"
+        f"Status: {status}\n\n"
+        "Gdy są włączone, CartPilot w piątki rano sprawdza, co kończy się w Twoim domu "
+        "(na podstawie paragonów i lodówki) i wysyła krótką podpowiedź <b>tylko wtedy</b>, "
+        "gdy znajdzie na te produkty dobre promocje w aktualnych gazetkach."
+    )
+
+
+def format_proactive_briefing(
+    advice: ShoppingAdviceOutput,
+    restock_items: Sequence[str],
+    *,
+    today: date | None = None,
+) -> str:
+    """Format a proactive Friday briefing message combining restock signals and matched deals."""
+    tracked = ", ".join(escape(item) for item in restock_items[:8])
+    body = format_shopping_advice(advice, today=today)
+    return (
+        "🔔 <b>Twój briefing zakupowy</b>\n"
+        f"<i>Sprawdziłam promocje na kończące się produkty: {tracked}</i>\n\n"
+        f"{body}\n\n"
+        "<i>Możesz wyłączyć te przypomnienia w dowolnej chwili komendą /powiadomienia.</i>"
+    )
+
+
+def format_family_costs(
+    rows: Sequence[UserCostRow],
+    *,
+    days: int = 30,
+    usd_to_pln: Decimal = Decimal("4.00"),
+) -> str:
+    """Format owner-only `/koszty` API spend breakdown per user and background jobs."""
+    lines = [f"💸 <b>Koszty AI (ostatnie {days} dni)</b>", ""]
+    if not rows:
+        lines.append("Brak zarejestrowanych wywołań AI w tym okresie.")
+        return "\n".join(lines)
+
+    total_usd = Decimal("0")
+    total_calls = 0
+    for row in rows:
+        total_usd += row.cost_usd
+        total_calls += row.calls
+        pln = row.cost_usd * usd_to_pln
+        lines.append(
+            f"• <b>{escape(row.label)}</b> — <b>~{pln:.2f} zł</b> "
+            f"(<code>${row.cost_usd:.4f}</code>, {row.calls} wywołań)"
+        )
+
+    total_pln = total_usd * usd_to_pln
+    lines.extend(
+        [
+            "",
+            f"📊 <b>Razem:</b> ~<b>{total_pln:.2f} zł</b> "
+            f"(<code>${total_usd:.4f}</code>, {total_calls} wywołań)",
+            "<i>Przelicznik orientacyjny: 1 USD ≈ 4,00 PLN.</i>",
+        ]
+    )
     return "\n".join(lines)

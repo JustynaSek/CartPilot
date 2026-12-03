@@ -12,9 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import Settings, get_settings
 from src.core.models_registry import ModelRef, resolve_model
-from src.db.repositories import AgentRunRepository, OfferRepository
+from src.db.repositories import AgentRunRepository, OfferRepository, StoreFreshness
 from src.domain.schemas import FlyerPageExtraction
 from src.providers.base import FlyerIngestionSummary
+from src.providers.fetchers import FETCHERS
 from src.providers.pdf_flyer_provider import (
     ImagePagesFlyerVisionProvider,
     PageCallRunner,
@@ -179,3 +180,13 @@ class FlyerService:
         )
         summary = await provider.fetch_offers()
         return await self._persist_summary(summary)
+
+    async def get_store_freshness(
+        self,
+        monitored_stores: Sequence[str] | None = None,
+        *,
+        on_date: date | None = None,
+    ) -> list[StoreFreshness]:
+        """Return active offer counts and expiry dates for all monitored stores."""
+        stores = list(monitored_stores) if monitored_stores is not None else sorted(FETCHERS)
+        return await self._offers.get_store_freshness(stores, on_date=on_date)

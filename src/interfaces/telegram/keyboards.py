@@ -21,6 +21,10 @@ class AdviceDetailsCallback(CallbackData, prefix="adv"):
     mode: Literal["full", "short"]
 
 
+class NotificationPrefCallback(CallbackData, prefix="notif"):
+    action: Literal["enable", "disable"]
+
+
 def receipt_review_keyboard(receipt_id: uuid.UUID) -> InlineKeyboardMarkup:
     """Human-in-the-loop buttons shown when a receipt still has a sum mismatch after Reflection."""
     rid = str(receipt_id)
@@ -65,5 +69,20 @@ def advice_details_keyboard(token: str, *, expanded: bool = False) -> InlineKeyb
         btn = InlineKeyboardButton(
             text="📋 Pokaż szczegóły i ceny",
             callback_data=AdviceDetailsCallback(token=token, mode="full").pack(),
+        )
+    return InlineKeyboardMarkup(inline_keyboard=[[btn]])
+
+
+def notifications_keyboard(*, enabled: bool) -> InlineKeyboardMarkup:
+    """Toggle button for proactive shopping briefings under `/powiadomienia`."""
+    if enabled:
+        btn = InlineKeyboardButton(
+            text="🔕 Wyłącz piątkowy briefing",
+            callback_data=NotificationPrefCallback(action="disable").pack(),
+        )
+    else:
+        btn = InlineKeyboardButton(
+            text="🔔 Włącz piątkowy briefing",
+            callback_data=NotificationPrefCallback(action="enable").pack(),
         )
     return InlineKeyboardMarkup(inline_keyboard=[[btn]])

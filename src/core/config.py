@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr | None = None
     # NoDecode: read the raw string ("1,2,3") instead of expecting JSON ("[1,2,3]").
     admin_telegram_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
+    # Optional dedicated owner ID for private technical alerts (falls back to first admin ID).
+    owner_telegram_id: int | None = None
 
     # --- LLM ---
     gemini_api_key: SecretStr | None = None
@@ -81,6 +83,13 @@ class Settings(BaseSettings):
         if isinstance(value, int):
             return [value]
         return value
+
+    @property
+    def effective_owner_telegram_id(self) -> int | None:
+        """Return the sole Telegram ID that should receive private owner/ops alerts."""
+        if self.owner_telegram_id is not None:
+            return self.owner_telegram_id
+        return self.admin_telegram_ids[0] if self.admin_telegram_ids else None
 
     # Plain @property (not @computed_field): computed fields are included in repr()
     # and model_dump(), which would leak the plaintext password into logs.
