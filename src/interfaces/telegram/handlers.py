@@ -20,8 +20,10 @@ from src.db.models import User
 from src.domain.schemas import ShoppingAdviceOutput
 from src.interfaces.telegram.formatters import (
     format_cadence_report,
+    format_family_costs,
     format_flyer_result,
     format_ingestion_outcome,
+    format_notifications_settings,
     format_profile,
     format_shopping_advice,
     format_shopping_advice_compact,
@@ -30,9 +32,11 @@ from src.interfaces.telegram.formatters import (
 )
 from src.interfaces.telegram.keyboards import (
     AdviceDetailsCallback,
+    NotificationPrefCallback,
     ProfileActionCallback,
     ReceiptReviewCallback,
     advice_details_keyboard,
+    notifications_keyboard,
     profile_keyboard,
     receipt_review_keyboard,
 )
@@ -90,7 +94,8 @@ async def handle_start(message: Message, session: AsyncSession) -> None:
             "• /gdzie_kupic — doradca zakupowy na bazie gazetek i Twojej historii\n"
             "• /co_kupuje — co się kończy i najczęstsze zakupy\n"
             "• /profil — Twój profil zakupowy\n"
-            "• /statystyki — wydatki z ostatnich 30 dni\n\n"
+            "• /statystyki — wydatki z ostatnich 30 dni\n"
+            "• /powiadomienia — piątkowy briefing zakupowy\n\n"
             "Możesz też napisać zwykłą wiadomość, np. <i>„kończy mi się czekolada, gdzie dziś "
             "pojechać?”</i> albo <i>„unikam Biedronki”</i>."
         )
@@ -256,6 +261,52 @@ async def handle_gazetki(
         return
     freshness = await FlyerService(session).get_store_freshness()
     await message.answer(format_store_freshness(freshness))
+
+
+@router.message(Command("koszty"))
+async def handle_koszty(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    owner_id = get_settings().effective_owner_telegram_id
+    if owner_id is None or message.from_user is None or message.from_user.id != owner_id:
+        await message.answer("🔒 Ta komenda jest dostępna tylko dla właściciela bota.")
+        return
+    rows = await ProfileService(session).get_family_cost_breakdown(days=30)
+    await message.answer(format_family_costs(rows, days=30))
+
+
+@router.message(Command("powiadomienia"))
+async def handle_powiadomienia(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    enabled = await ProfileService(session).is_briefing_enabled(current_user.id)
+    await message.answer(
+        format_notifications_settings(enabled=enabled),
+        reply_markup=notifications_keyboard(enabled=enabled),
+    )
+
+
+@router.callback_query(NotificationPrefCallback.filter())
+async def handle_notification_pref_callback(
+    callback: CallbackQuery,
+    callback_data: NotificationPrefCallback,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    want_enabled = callback_data.action == "enable"
+    enabled = await ProfileService(session).set_briefing_enabled(current_user.id, want_enabled)
+    if isinstance(callback.message, Message):
+        await callback.message.edit_text(
+            format_notifications_settings(enabled=enabled),
+            reply_markup=notifications_keyboard(enabled=enabled),
+        )
+    await callback.answer(
+        "🔔 Briefing włączony!" if enabled else "🔕 Briefing wyłączony."
+    )
 
 
 @router.callback_query(ReceiptReviewCallback.filter())

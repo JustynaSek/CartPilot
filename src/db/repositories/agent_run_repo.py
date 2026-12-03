@@ -4,10 +4,23 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models import AgentRun
+from src.db.models import AgentRun, User
+
+
+class UserCostRow(BaseModel):
+    """Aggregated API usage and estimated USD cost for a user (or system/flyer jobs)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str
+    calls: int
+    tokens_in: int
+    tokens_out: int
+    cost_usd: Decimal
 
 
 class AgentRunRepository:
@@ -59,3 +72,37 @@ class AgentRunRepository:
         )
         total = await self._session.scalar(stmt)
         return Decimal(str(total))
+
+    async def cost_breakdown_by_user(
+        self,
+        *,
+        days: int = 30,
+        now: datetime | None = None,
+    ) -> list[UserCostRow]:
+        """Return per-user (and background/flyer) API call counts and USD cost."""
+        since = (now or datetime.now(UTC)) - timedelta(days=days)
+        label_expr = func.coalesce(User.display_name, "Automat (gazetki)").label("label")
+        stmt = (
+            select(
+                label_expr,
+                func.count(AgentRun.id).label("calls"),
+                func.coalesce(func.sum(AgentRun.tokens_in), 0).label("tokens_in"),
+                func.coalesce(func.sum(AgentRun.tokens_out), 0).label("tokens_out"),
+                func.coalesce(func.sum(AgentRun.estimated_cost_usd), 0).label("cost_usd"),
+            )
+            .outerjoin(User, AgentRun.user_id == User.id)
+            .where(AgentRun.created_at >= since)
+            .group_by(label_expr)
+            .order_by(func.coalesce(func.sum(AgentRun.estimated_cost_usd), 0).desc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            UserCostRow(
+                label=str(row.label),
+                calls=int(row.calls),
+                tokens_in=int(row.tokens_in),
+                tokens_out=int(row.tokens_out),
+                cost_usd=Decimal(str(row.cost_usd)),
+            )
+            for row in rows
+        ]

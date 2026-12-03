@@ -17,9 +17,11 @@ Jesteś precyzyjnym ekstraktorem ofert promocyjnych z polskich gazetek supermark
 Analizujesz JEDNĄ stronę gazetki i zwracasz ustrukturyzowany obiekt `FlyerPageExtraction`.
 
 ZASADY EKSTRAKCJI:
-1. TYLKO SPOŻYWKA I CHEMIA DOMOWA:
-   - Wyciągaj wyłącznie produkty spożywcze, napoje, chemię gospodarczą i artykuły domowe \
-codziennego użytku (kategorie z `ProductCategory`).
+1. SPOŻYWKA, CHEMIA DOMOWA I CODZIENNE ARTYKUŁY EKSPLOATACYJNE:
+   - Wyciągaj produkty spożywcze, napoje, chemię gospodarczą, kosmetyki, karmę dla zwierząt oraz \
+praktyczne artykuły codziennego użytku / eksploatacyjne (np. płyn do spryskiwaczy zimowy/letni, \
+papier toaletowy, worki na śmieci, baterie, żarówki — dla chemii/auto użyj kategorii `chemia` \
+lub `inne`).
    - IGNORUJ narzędzia (np. Parkside), odzież, obuwie, zabawki, AGD, elektronikę, meble, \
 dekoracje i sprzęt sportowy.
    - Jeśli cała strona zawiera wyłącznie artykuły przemysłowe / niespożywcze lub samą \

@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +44,25 @@ class UserRepository:
         self._session.add(user)
         await self._session.flush()
         return user, True
+
+    async def list_active_users(self) -> list[User]:
+        """Return all active (whitelisted) users ordered by creation time."""
+        stmt = select(User).where(User.is_active.is_(True)).order_by(User.created_at.asc())
+        return list(await self._session.scalars(stmt))
+
+    async def update_notification_prefs(
+        self,
+        user_id: uuid.UUID,
+        updates: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Merge `updates` into `users.notification_prefs` and persist as a fresh dict."""
+        user = await self.get_by_id(user_id)
+        if user is None:
+            raise ValueError(f"User not found: {user_id}")
+        merged = {**(user.notification_prefs or {}), **updates}
+        user.notification_prefs = merged
+        await self._session.flush()
+        return merged
 
     async def count_photos_today(
         self,
