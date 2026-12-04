@@ -10,7 +10,12 @@ from pydantic_ai.agent import AgentRunResult
 
 from src.agents.flyer_vision import extract_flyer_page
 from src.core.models_registry import ModelRef
-from src.domain.offer_utils import ResolvedOffer, normalize_store_name, resolve_offer
+from src.domain.offer_utils import (
+    ResolvedOffer,
+    normalize_store_format,
+    normalize_store_name,
+    resolve_offer,
+)
 from src.domain.schemas import FlyerPageExtraction
 from src.providers.base import FlyerIngestionSummary
 
@@ -68,6 +73,7 @@ async def _extract_offers_from_pages(
     *,
     pages: list[tuple[int, bytes]],
     store_name: str,
+    store_format: str = "",
     reference_date: date,
     max_concurrency: int,
     model: ModelRef | None,
@@ -141,6 +147,7 @@ async def _extract_offers_from_pages(
             resolved = resolve_offer(
                 raw_offer,
                 store_name=store_name,
+                store_format=store_format,
                 default_valid_from=page_from,
                 default_valid_to=page_to,
             )
@@ -164,6 +171,7 @@ class PdfFlyerVisionProvider:
         *,
         pdf_bytes: bytes,
         store_name: str,
+        store_format: str = "",
         reference_date: date | None = None,
         default_valid_from: date | None = None,
         default_valid_to: date | None = None,
@@ -176,6 +184,7 @@ class PdfFlyerVisionProvider:
     ) -> None:
         self._pdf_bytes = pdf_bytes
         self._store_name = normalize_store_name(store_name)
+        self._store_format = normalize_store_format(store_format)
         self._reference_date = reference_date or date.today()
         self._default_valid_from = default_valid_from
         self._default_valid_to = default_valid_to
@@ -197,6 +206,7 @@ class PdfFlyerVisionProvider:
         return await _extract_offers_from_pages(
             pages=pages,
             store_name=self._store_name,
+            store_format=self._store_format,
             reference_date=self._reference_date,
             max_concurrency=self._max_concurrency,
             model=self._model,
@@ -215,6 +225,7 @@ class ImagePagesFlyerVisionProvider:
         *,
         pages: Sequence[tuple[int, bytes]],
         store_name: str,
+        store_format: str = "",
         reference_date: date | None = None,
         default_valid_from: date | None = None,
         default_valid_to: date | None = None,
@@ -225,6 +236,7 @@ class ImagePagesFlyerVisionProvider:
     ) -> None:
         self._pages = list(pages)
         self._store_name = normalize_store_name(store_name)
+        self._store_format = normalize_store_format(store_format)
         self._reference_date = reference_date or date.today()
         self._default_valid_from = default_valid_from
         self._default_valid_to = default_valid_to
@@ -237,6 +249,7 @@ class ImagePagesFlyerVisionProvider:
         return await _extract_offers_from_pages(
             pages=self._pages,
             store_name=self._store_name,
+            store_format=self._store_format,
             reference_date=self._reference_date,
             max_concurrency=self._max_concurrency,
             model=self._model,

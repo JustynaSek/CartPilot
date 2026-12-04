@@ -281,6 +281,7 @@ class FlyerSyncService:
             return await self._flyer_service.ingest_pdf(
                 pdf_bytes=payload.pdf_bytes,
                 store_name=flyer.store_name,
+                store_format=flyer.store_format,
                 trigger_type="auto_flyer",
                 reference_date=ref_today,
                 default_valid_from=flyer.valid_from,
@@ -292,6 +293,7 @@ class FlyerSyncService:
         return await self._flyer_service.ingest_page_images(
             pages=payload.page_images,
             store_name=flyer.store_name,
+            store_format=flyer.store_format,
             trigger_type="auto_flyer",
             reference_date=ref_today,
             default_valid_from=flyer.valid_from,

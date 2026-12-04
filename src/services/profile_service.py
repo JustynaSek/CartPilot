@@ -25,6 +25,11 @@ from src.db.repositories import (
     UserRepository,
 )
 from src.domain.cadence import calculate_cadence, get_restock_candidates
+from src.domain.offer_utils import (
+    MULTI_FORMAT_STORES,
+    normalize_store_format,
+    normalize_store_name,
+)
 from src.domain.schemas import CadenceItem, UserProfileOutput
 from src.services.telemetry import run_tracked_agent
 
@@ -298,3 +303,65 @@ class ProfileService:
     ) -> list[UserCostRow]:
         """Owner-only per-user + background API cost summary for the last `days` days."""
         return await self._agent_runs.cost_breakdown_by_user(days=days, now=now)
+
+    async def set_store_format_preference(
+        self,
+        user_id: uuid.UUID,
+        store_name: str,
+        store_format: str,
+    ) -> UserProfileOutput:
+        """Deterministically save/replace a multi-format chain preference in `custom_rules`."""
+        norm_store = normalize_store_name(store_name)
+        norm_fmt = "wszystkie" if store_format.strip().lower() == "all" else (
+            normalize_store_format(store_format) or "wszystkie"
+        )
+        prefix = f"format sklepu {norm_store}:"
+        current = await self.get_profile(user_id)
+        kept_rules = [
+            rule for rule in current.custom_rules if not rule.strip().lower().startswith(prefix)
+        ]
+        kept_rules.append(f"Format sklepu {norm_store}: {norm_fmt}")
+        updated = UserProfileOutput(
+            profile_markdown=current.profile_markdown,
+            preferred_stores=current.preferred_stores,
+            avoided_stores=current.avoided_stores,
+            custom_rules=kept_rules,
+        )
+        await self._profiles.save_profile(user_id, updated, reset_counter=False)
+        return updated
+
+    async def find_unconfigured_multi_format_stores(
+        self,
+        user_id: uuid.UUID,
+        store_names: list[str],
+    ) -> list[str]:
+        """Return multi-format chains in `store_names` that lack a format rule in user profile."""
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for raw in store_names:
+            norm = normalize_store_name(raw)
+            if norm in MULTI_FORMAT_STORES and norm not in seen:
+                seen.add(norm)
+                candidates.append(norm)
+        if not candidates:
+            return []
+
+        profile = await self.get_profile(user_id)
+        avoided = {normalize_store_name(s) for s in profile.avoided_stores}
+        rules_lower = [r.strip().lower() for r in profile.custom_rules]
+        md_lower = profile.profile_markdown.lower()
+
+        unconfigured: list[str] = []
+        for store in candidates:
+            if store in avoided:
+                continue
+            prefix = f"format sklepu {store}:"
+            has_rule = any(r.startswith(prefix) for r in rules_lower)
+            # Also skip asking if the user already mentioned a specific format of this store in text
+            formats = MULTI_FORMAT_STORES[store]
+            mentioned_in_profile = any(
+                (store in r and any(fmt in r for fmt in formats)) for r in rules_lower
+            ) or (store in md_lower and any(fmt in md_lower for fmt in formats))
+            if not has_rule and not mentioned_in_profile:
+                unconfigured.append(store)
+        return unconfigured

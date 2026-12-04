@@ -72,6 +72,7 @@ class DiscoveredFlyer(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     store_name: str
+    store_format: str = ""
     source_key: str
     title: str
     source_url: str

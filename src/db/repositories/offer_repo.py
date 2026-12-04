@@ -43,6 +43,7 @@ class OfferRepository:
         rows = [
             {
                 "store_name": offer.store_name,
+                "store_format": offer.store_format,
                 "product_name": offer.product_name,
                 "normalized_name": offer.normalized_name,
                 "category": offer.category,
@@ -63,6 +64,7 @@ class OfferRepository:
         stmt = stmt.on_conflict_do_update(
             index_elements=[Offer.source_hash],
             set_={
+                "store_format": stmt.excluded.store_format,
                 "product_name": stmt.excluded.product_name,
                 "category": stmt.excluded.category,
                 "regular_price": stmt.excluded.regular_price,

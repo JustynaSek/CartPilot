@@ -8,6 +8,7 @@ from html import escape
 
 from src.db.repositories.agent_run_repo import UserCostRow
 from src.db.repositories.offer_repo import StoreFreshness
+from src.domain.offer_utils import format_store_label
 from src.domain.schemas import (
     MatchedDeal,
     ReceiptItemExtraction,
@@ -237,12 +238,12 @@ def format_shopping_advice(
     lines = ["🧭 <b>Plan zakupów</b>\n", escape(advice.summary_text)]
 
     if advice.matched_deals:
-        by_store: dict[str, list[MatchedDeal]] = defaultdict(list)
+        by_store: dict[tuple[str, str], list[MatchedDeal]] = defaultdict(list)
         for deal in advice.matched_deals[:14]:
-            by_store[deal.store_name].append(deal)
+            by_store[(deal.store_name, deal.store_format)].append(deal)
 
-        for store, deals in by_store.items():
-            store_title = escape(store.replace("_", " ").upper())
+        for (store, fmt), deals in by_store.items():
+            store_title = escape(format_store_label(store, fmt).upper())
             lines.append(f"\n🏪 <b>{store_title}</b>")
             for deal in deals:
                 is_upcoming = deal.valid_from is not None and deal.valid_from > ref_day
@@ -363,3 +364,27 @@ def format_family_costs(
         ]
     )
     return "\n".join(lines)
+
+
+def format_store_format_prompt(store_name: str) -> str:
+    """Short follow-up asking which physical format of a multi-format chain the user visits."""
+    label = escape(format_store_label(store_name))
+    return (
+        f"🏪 Widzę oferty z sieci <b>{label}</b> — różne formaty tej sieci mają osobne gazetki.\n"
+        f"Do którego formatu <b>{label}</b> zwykle jeździsz? "
+        "Zapiszę to w Twoim profilu, żebym nie polecała promocji z innego sklepu."
+    )
+
+
+def format_store_format_saved(store_name: str, store_format: str) -> str:
+    """Clear confirmation after saving the user's preferred store format to their profile."""
+    label = escape(format_store_label(store_name))
+    if store_format == "all":
+        choice = "wszystkie formaty"
+    else:
+        choice = f"format <b>{escape(store_format.replace('_', ' ').title())}</b>"
+    return (
+        f"✅ <b>Zapisałam w Twoim profilu:</b> {label} → {choice}.\n"
+        "Od teraz będę dopasowywać promocje do tego wyboru "
+        "(możesz to zmienić w każdej chwili na czacie lub w /profil)."
+    )
