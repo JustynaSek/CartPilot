@@ -24,6 +24,11 @@ def test_effective_owner_telegram_id_prefers_explicit_owner_over_admins() -> Non
     s3 = Settings(_env_file=None, admin_telegram_ids=[], owner_telegram_id=None)
     assert s3.effective_owner_telegram_id is None
 
+    # GitHub Actions passes unset secrets as empty strings (`OWNER_TELEGRAM_ID=""`).
+    s4 = Settings(_env_file=None, admin_telegram_ids=[111], owner_telegram_id="")  # type: ignore[arg-type]
+    assert s4.owner_telegram_id is None
+    assert s4.effective_owner_telegram_id == 111
+
 
 def test_build_freshness_alert_returns_none_when_all_fresh() -> None:
     rows = [

@@ -16,6 +16,8 @@ from src.core.models_registry import ModelRef, resolve_model
 from src.db.models import User
 from src.db.repositories import (
     AgentRunRepository,
+    PriceBenchmarkRepository,
+    PriceObservation,
     ProfileRepository,
     ReceiptRepository,
     ReceiptStatus,
@@ -74,6 +76,7 @@ class ProfileService:
         self._settings = settings or get_settings()
         self._users = UserRepository(session)
         self._receipts = ReceiptRepository(session)
+        self._benchmarks = PriceBenchmarkRepository(session)
         self._profiles = ProfileRepository(session)
         self._agent_runs = AgentRunRepository(session)
         self._reasoning_model = reasoning_model
@@ -230,12 +233,47 @@ class ProfileService:
         receipt_id: uuid.UUID,
         status: ReceiptStatus,
     ) -> bool:
-        """Confirm or reject a receipt (returns False if not found / not owned by user)."""
+        """Confirm a receipt (recording price benchmarks) or immediately delete when rejected."""
+        if status == "rejected":
+            return await self._receipts.delete_for_user(receipt_id, user_id)
+
+        loaded = await self._receipts.get_with_items_for_user(receipt_id, user_id)
+        if loaded is None:
+            return False
+        receipt, items = loaded
+        was_confirmed = receipt.status == "confirmed"
+
         updated = await self._receipts.update_status(receipt_id, user_id, status)
         if updated is None:
             return False
-        if status == "confirmed":
+
+        if status == "confirmed" and not was_confirmed:
             await self._profiles.increment_receipts_counter(user_id)
+            observed_day = receipt.purchased_at.date()
+            observations: list[PriceObservation] = []
+            for item in items:
+                eff_price = (
+                    item.unit_price
+                    if item.unit_price is not None and item.unit_price > Decimal("0")
+                    else (
+                        item.total_price / item.quantity
+                        if item.quantity > Decimal("0")
+                        else item.total_price
+                    )
+                )
+                if eff_price > Decimal("0"):
+                    observations.append(
+                        PriceObservation(
+                            normalized_name=item.normalized_name,
+                            store_name=receipt.store_normalized,
+                            source_type="receipt",
+                            unit=item.unit,
+                            price=eff_price,
+                            observed_at=observed_day,
+                            embedding=list(item.embedding) if item.embedding is not None else None,
+                        )
+                    )
+            await self._benchmarks.record_observations(observations)
         return True
 
     async def is_briefing_enabled(self, user_id: uuid.UUID) -> bool:

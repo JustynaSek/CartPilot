@@ -14,6 +14,7 @@ EXPECTED_TABLES = {
     "offers",
     "agent_runs",
     "ingested_flyers",
+    "price_benchmarks",
 }
 
 
@@ -31,6 +32,14 @@ def test_all_schema_tables_are_mapped() -> None:
 
 def test_receipt_items_has_vector_column_and_hnsw_index() -> None:
     ddl = _ddl("receipt_items")
+    assert "embedding VECTOR(768)" in ddl
+    assert "USING hnsw (embedding vector_cosine_ops)" in ddl
+
+
+def test_price_benchmarks_is_anonymized_with_hnsw_index() -> None:
+    table = Base.metadata.tables["price_benchmarks"]
+    assert "user_id" not in table.columns
+    ddl = _ddl("price_benchmarks")
     assert "embedding VECTOR(768)" in ddl
     assert "USING hnsw (embedding vector_cosine_ops)" in ddl
 

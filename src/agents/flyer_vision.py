@@ -20,7 +20,7 @@ ZASADY EKSTRAKCJI:
 1. SPOŻYWKA, CHEMIA DOMOWA I CODZIENNE ARTYKUŁY EKSPLOATACYJNE:
    - Wyciągaj produkty spożywcze, napoje, chemię gospodarczą, kosmetyki, karmę dla zwierząt oraz \
 praktyczne artykuły codziennego użytku / eksploatacyjne (np. płyn do spryskiwaczy zimowy/letni, \
-papier toaletowy, worki na śmieci, baterie, żarówki — dla chemii/auto użyj kategorii `chemia` \
+papier toaletowy, worki na śmieci, baterie, żarówki — użyj kategorii `chemia_i_dom` \
 lub `inne`).
    - IGNORUJ narzędzia (np. Parkside), odzież, obuwie, zabawki, AGD, elektronikę, meble, \
 dekoracje i sprzęt sportowy.
