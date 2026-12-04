@@ -21,6 +21,7 @@ from src.providers.fetchers import FETCHERS
 from src.services.flyer_alerts import build_freshness_alert_html, send_telegram_alert
 from src.services.flyer_service import FlyerService
 from src.services.flyer_sync_service import FlyerSyncService
+from src.services.retention_service import RetentionService
 
 
 async def _run(args: argparse.Namespace) -> None:
@@ -56,6 +57,17 @@ async def _run(args: argparse.Namespace) -> None:
                     dpi=args.dpi,
                     max_concurrency=args.concurrency,
                 )
+                if not args.dry_run:
+                    retention = await RetentionService(session).purge_stale_data()
+                    await session.commit()
+                    print(
+                        "\nRetention cleanup: "
+                        f"offers={retention.expired_offers_deleted}, "
+                        f"pantry={retention.old_pantry_deleted}, "
+                        f"stale_pending={retention.stale_pending_receipts_deleted}, "
+                        f"old_receipts={retention.old_receipts_deleted}, "
+                        f"agent_runs={retention.old_agent_runs_deleted}"
+                    )
                 if args.notify_owner and not args.dry_run:
                     freshness = await FlyerService(session, settings=settings).get_store_freshness(
                         monitored_stores=store_names or sorted(FETCHERS)

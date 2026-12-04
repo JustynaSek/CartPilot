@@ -13,6 +13,8 @@ Implements Section 3A of `docs/PHASE_1_SPEC.md`:
 """
 
 import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -27,6 +29,8 @@ from src.db.models import User
 from src.db.repositories import (
     AgentRunRepository,
     PantryRepository,
+    PriceBenchmarkRepository,
+    PriceObservation,
     ProfileRepository,
     ReceiptRepository,
     ReceiptStatus,
@@ -85,6 +89,7 @@ class IngestionService:
         self._users = UserRepository(session)
         self._receipts = ReceiptRepository(session)
         self._pantry = PantryRepository(session)
+        self._benchmarks = PriceBenchmarkRepository(session)
         self._profiles = ProfileRepository(session)
         self._agent_runs = AgentRunRepository(session)
         self._embeddings = embedding_service or EmbeddingService(self._settings)
@@ -255,6 +260,31 @@ class IngestionService:
 
         if db_status == "confirmed":
             await self._profiles.increment_receipts_counter(user.id)
+            observed_day = (receipt.purchased_at or datetime.now(UTC)).date()
+            observations: list[PriceObservation] = []
+            for item, vector in zip(extraction.items, embeddings, strict=True):
+                eff_price = (
+                    item.unit_price
+                    if item.unit_price is not None and item.unit_price > Decimal("0")
+                    else (
+                        item.total_price / item.quantity
+                        if item.quantity > Decimal("0")
+                        else item.total_price
+                    )
+                )
+                if eff_price > Decimal("0"):
+                    observations.append(
+                        PriceObservation(
+                            normalized_name=item.normalized_name,
+                            store_name=receipt.store_normalized,
+                            source_type="receipt",
+                            unit=item.unit,
+                            price=eff_price,
+                            observed_at=observed_day,
+                            embedding=vector,
+                        )
+                    )
+            await self._benchmarks.record_observations(observations)
 
         return IngestionOutcome(
             status=outcome_status,

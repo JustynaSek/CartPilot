@@ -19,6 +19,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -41,6 +42,7 @@ NAMING_CONVENTION = {
 RECEIPT_STATUSES = ("pending_review", "confirmed", "rejected")
 PANTRY_SOURCE_TYPES = ("fridge", "pantry", "groceries")
 AGENT_RUN_STATUSES = ("success", "retry", "error")
+PRICE_BENCHMARK_SOURCES = ("receipt", "flyer")
 
 
 def _in_check(column: str, values: tuple[str, ...]) -> str:
@@ -282,4 +284,51 @@ Index(
     "idx_ingested_flyers_store_date",
     IngestedFlyer.store_name,
     IngestedFlyer.ingested_at.desc(),
+)
+
+
+# ---------------------------------------------------------------------------
+# 9. Shared, anonymized price intelligence rollup (ZERO `user_id` column!)
+# ---------------------------------------------------------------------------
+class PriceBenchmark(Base):
+    __tablename__ = "price_benchmarks"
+    __table_args__ = (
+        CheckConstraint(
+            _in_check("source_type", PRICE_BENCHMARK_SOURCES),
+            name="source_type",
+        ),
+        UniqueConstraint(
+            "normalized_name",
+            "store_name",
+            "source_type",
+            "unit",
+            name="uq_price_benchmarks_key",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    normalized_name: Mapped[str] = mapped_column(String(160))
+    store_name: Mapped[str] = mapped_column(String(80))
+    source_type: Mapped[str] = mapped_column(String(16))
+    unit: Mapped[str] = mapped_column(String(20), server_default=text("'szt'"))
+    min_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    max_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    price_sum: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    sample_count: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    last_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    last_seen_at: Mapped[date] = mapped_column(Date)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+Index(
+    "idx_price_benchmarks_embedding",
+    PriceBenchmark.embedding,
+    postgresql_using="hnsw",
+    postgresql_ops={"embedding": "vector_cosine_ops"},
+)
+Index(
+    "idx_price_benchmarks_name_store",
+    PriceBenchmark.normalized_name,
+    PriceBenchmark.store_name,
 )

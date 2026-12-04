@@ -2,11 +2,11 @@
 
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Receipt, ReceiptItem
@@ -95,8 +95,38 @@ class ReceiptRepository:
         await self._session.flush()
         return receipt
 
-    async def list_confirmed_purchase_records(self, user_id: uuid.UUID) -> list[PurchaseRecord]:
-        """Return confirmed line items formatted for `src.domain.cadence.calculate_cadence`."""
+    async def delete_for_user(self, receipt_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """Immediately delete a receipt (cascades to `receipt_items`). Returns True if deleted."""
+        stmt = delete(Receipt).where(Receipt.id == receipt_id, Receipt.user_id == user_id)
+        result = await self._session.execute(stmt)
+        await self._session.flush()
+        return (result.rowcount or 0) > 0
+
+    async def get_with_items_for_user(
+        self,
+        receipt_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> tuple[Receipt, list[ReceiptItem]] | None:
+        """Load a receipt and its line items for `user_id`."""
+        receipt = await self.get_by_id_for_user(receipt_id, user_id)
+        if receipt is None:
+            return None
+        stmt = select(ReceiptItem).where(
+            ReceiptItem.receipt_id == receipt.id,
+            ReceiptItem.user_id == user_id,
+        )
+        items = list(await self._session.scalars(stmt))
+        return receipt, items
+
+    async def list_confirmed_purchase_records(
+        self,
+        user_id: uuid.UUID,
+        *,
+        lookback_days: int = 120,
+        now: datetime | None = None,
+    ) -> list[PurchaseRecord]:
+        """Return recent confirmed line items formatted for `calculate_cadence`."""
+        since = (now or datetime.now(UTC)) - timedelta(days=lookback_days)
         stmt = (
             select(ReceiptItem.normalized_name, ReceiptItem.category, Receipt.purchased_at)
             .join(Receipt, ReceiptItem.receipt_id == Receipt.id)
@@ -104,6 +134,7 @@ class ReceiptRepository:
                 ReceiptItem.user_id == user_id,
                 Receipt.user_id == user_id,
                 Receipt.status == "confirmed",
+                Receipt.purchased_at >= since,
             )
             .order_by(Receipt.purchased_at.asc())
         )

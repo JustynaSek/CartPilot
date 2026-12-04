@@ -4,6 +4,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -12,7 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import Settings, get_settings
 from src.core.models_registry import ModelRef, resolve_model
-from src.db.repositories import AgentRunRepository, OfferRepository, StoreFreshness
+from src.db.repositories import (
+    AgentRunRepository,
+    OfferRepository,
+    PriceBenchmarkRepository,
+    PriceObservation,
+    StoreFreshness,
+)
 from src.domain.schemas import FlyerPageExtraction
 from src.providers.base import FlyerIngestionSummary
 from src.providers.fetchers import FETCHERS
@@ -65,6 +72,7 @@ class FlyerService:
     ) -> None:
         self._settings = settings or get_settings()
         self._offers = OfferRepository(session)
+        self._benchmarks = PriceBenchmarkRepository(session)
         self._agent_runs = AgentRunRepository(session)
         self._embeddings = embedding_service or EmbeddingService(self._settings)
         self._flyer_model = flyer_model
@@ -104,6 +112,35 @@ class FlyerService:
             vectors.extend(await self._embeddings.embed_texts(chunk))
 
         saved_count = await self._offers.upsert_offers(summary.offers, vectors)
+
+        # Roll flyer prices into the permanent anonymized `price_benchmarks` table so we can
+        # safely purge expired `offers` rows after 3 days without losing price history.
+        observations: list[PriceObservation] = []
+        for offer, vector in zip(summary.offers, vectors, strict=True):
+            if (
+                offer.unit_price_normalized is not None
+                and offer.unit_price_normalized > Decimal("0")
+            ):
+                eff_price = offer.unit_price_normalized
+                eff_unit = offer.unit
+            elif offer.promo_price is not None and offer.promo_price > Decimal("0"):
+                eff_price = offer.promo_price
+                eff_unit = "szt"
+            else:
+                continue
+            observations.append(
+                PriceObservation(
+                    normalized_name=offer.normalized_name,
+                    store_name=offer.store_name,
+                    source_type="flyer",
+                    unit=eff_unit,
+                    price=eff_price,
+                    observed_at=offer.valid_from,
+                    embedding=vector,
+                )
+            )
+        await self._benchmarks.record_observations(observations)
+
         return FlyerPersistResult(
             store_name=summary.store_name,
             pages_processed=summary.pages_processed,

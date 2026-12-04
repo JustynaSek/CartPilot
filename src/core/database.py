@@ -18,6 +18,9 @@ def create_engine(database_url: str | None = None, *, echo: bool | None = None) 
         database_url or settings.database_url,
         echo=settings.db_echo if echo is None else echo,
         pool_pre_ping=True,  # transparently replaces connections dropped by the server
+        pool_recycle=240,  # refresh idle sockets before Neon Serverless 5-min auto-suspend
+        pool_size=3,
+        max_overflow=5,
     )
 
 

@@ -16,6 +16,7 @@ from src.core.models_registry import ModelRef, resolve_model
 from src.db.repositories import (
     OfferRepository,
     PantryRepository,
+    PriceBenchmarkRepository,
     ProfileRepository,
     ReceiptRepository,
 )
@@ -34,8 +35,9 @@ JAK PRACUJESZ (OBOWIĄZKOWO UŻYWAJ NARZĘDZI):
 sklepy i twarde zasady użytkownika.
 2. Jeśli użytkownik podał konkretne produkty (np. „czekolada i łosoś”), wywołaj \
 `search_active_promotions` dla KAŻDEGO z tych produktów osobno (zwięzła polska nazwa, np. \
-`"czekolada"`, `"łosoś"`), a dla kluczowych produktów sprawdź też `get_past_prices`, żeby \
-ocenić, czy promocja jest naprawdę korzystna względem jego dotychczasowych cen.
+`"czekolada"`, `"łosoś"`), a dla kluczowych produktów sprawdź też `get_price_benchmark` \
+(wspólna historia cen z paragonów i wcześniejszych gazetek) oraz opcjonalnie `get_past_prices`, \
+żeby ocenić, czy promocja jest prawdziwą okazją, czy tylko zwykłą ceną w przebraniu promocji.
 3. Jeśli użytkownik pyta ogólnie („gdzie dziś na zakupy?”, „co kupić?”) albo chce podpowiedzi \
 dodatkowych produktów, wywołaj `get_restock_and_pantry` i sprawdź promocje na produkty, które \
 mu się kończą.
@@ -62,9 +64,15 @@ ale od jutra 2.12 w Delikatesach Centrum...”) i wypełnij `valid_from` w `Matc
 100 g vs 200 g vs 293 g, oliwa 0,75 l vs 1 l, sery, kawa) ZAWSZE podawaj `unit_price_text` \
 (np. `"42,45 zł/kg"`, `"19,99 zł/l"`) oraz w `summary_text` napisz wprost jedno zdanie typu: \
 „Najlepiej za kilogram wychodzi Ci czekolada [marka] w [sklep] ([cena] zł/kg)”.
-- **Stare paragony:** przytaczaj starą cenę z `get_past_prices` w `comparison_note` TYLKO wtedy, \
-gdy da się ją uczciwie porównać w tej samej jednostce (np. zł/kg z zł/kg) i realnie pomaga \
-ocenić okazję — nie zaśmiecaj odpowiedzi porównywaniem paczki 300 g z ceną za 1 kg.
+- **Detektor fałszywych promocji (`get_price_benchmark` i `get_past_prices`):** przytaczaj \
+porównanie w `comparison_note` TYLKO wtedy, gdy jednostki są porównywalne (np. zł/kg z zł/kg lub \
+szt. z szt. dla tej samej gramatury):
+  * Jeśli cena z gazetki jest wyraźnie niższa niż historyczna średnia z paragonów/gazetek -> \
+zaznacz krótko „🔥 Dobra okazja (zwykle ~X zł)”.
+  * Jeśli cena z gazetki jest zbliżona lub WYŻSZA niż zwykłe ceny z paragonów / wcześniejsze \
+gazetki -> OSTRZEŻ użytkownika wprost: „⚠️ Pozorna promocja — w zwykłych zakupach / wcześniej \
+bywało taniej (~X zł)”.
+  * Nigdy nie ujawniaj, z czyjego paragonu pochodzi benchmark (to anonimowe statystyki rynkowe).
 
 STYL ODPOWIEDZI:
 - Pisz zwięźle, konkretnie i przyjaźnie po polsku.
@@ -194,6 +202,40 @@ async def get_past_prices(
         query_embedding=query_vec,
         limit=5,
     )
+
+
+@advisor_agent.tool
+async def get_price_benchmark(
+    ctx: RunContext[AdvisorDeps],
+    product_query: str,
+) -> list[dict[str, object]]:
+    """Look up anonymized shared market price history (from receipts & past flyers) for a product.
+
+    Use this to detect fake promotions (flyer price >= typical shelf/past price) vs real bargains.
+    """
+    vectors = await ctx.deps.embedding_service.embed_texts([product_query.strip().lower()])
+    query_vec = vectors[0] if vectors else None
+
+    hits = await PriceBenchmarkRepository(ctx.deps.session).search_benchmarks(
+        query_text=product_query,
+        query_embedding=query_vec,
+        limit=8,
+    )
+    return [
+        {
+            "normalized_name": h.normalized_name,
+            "store": h.store_name,
+            "source_type": h.source_type,
+            "unit": h.unit,
+            "min_price_pln": str(h.min_price),
+            "avg_price_pln": str(h.avg_price),
+            "max_price_pln": str(h.max_price),
+            "last_price_pln": str(h.last_price),
+            "sample_count": h.sample_count,
+            "last_seen_at": h.last_seen_at.isoformat(),
+        }
+        for h in hits
+    ]
 
 
 async def advise_shopping(
