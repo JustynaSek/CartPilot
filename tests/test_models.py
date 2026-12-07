@@ -15,6 +15,7 @@ EXPECTED_TABLES = {
     "agent_runs",
     "ingested_flyers",
     "price_benchmarks",
+    "auth_codes",
 }
 
 

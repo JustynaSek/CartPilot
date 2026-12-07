@@ -164,6 +164,8 @@ class BriefingService:
         results: list[UserBriefingResult] = []
 
         for user in users:
+            if user.telegram_id is None:
+                continue
             enabled = bool((user.notification_prefs or {}).get("proactive_briefing", False))
             if not enabled:
                 results.append(

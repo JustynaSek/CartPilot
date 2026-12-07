@@ -1,5 +1,6 @@
 """Application settings loaded from environment variables / `.env` (Pydantic Settings v2)."""
 
+import hashlib
 from functools import lru_cache
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -81,6 +82,17 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     resend_api_key: SecretStr | None = None
 
+    # --- Web API & Auth (FastAPI + Angular SPA) ---
+    # Comma-separated whitelisted emails allowed to sign in via 6-digit Magic Code.
+    allowed_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    auth_secret_key: SecretStr | None = None
+    auth_session_days: int = 30
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:4200"]
+    )
+    # Optional path to built Angular SPA `browser/` directory served by FastAPI.
+    frontend_dist_dir: str | None = None
+
     # --- Misc ---
     log_level: str = "INFO"
 
@@ -93,12 +105,31 @@ class Settings(BaseSettings):
             return [value]
         return value
 
+    @field_validator("allowed_emails", mode="before")
+    @classmethod
+    def _split_allowed_emails(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [part.strip().lower() for part in value.split(",") if part.strip()]
+        if isinstance(value, list):
+            return [str(part).strip().lower() for part in value if str(part).strip()]
+        return value
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            parsed = [part.strip().rstrip("/") for part in value.split(",") if part.strip()]
+            return parsed or ["http://localhost:4200"]
+        return value
+
     @field_validator(
         "owner_telegram_id",
         "email_from",
         "smtp_user",
         "smtp_password",
         "resend_api_key",
+        "auth_secret_key",
+        "frontend_dist_dir",
         mode="before",
     )
     @classmethod
@@ -135,6 +166,19 @@ class Settings(BaseSettings):
         if self.owner_telegram_id is not None:
             return self.owner_telegram_id
         return self.admin_telegram_ids[0] if self.admin_telegram_ids else None
+
+    @property
+    def effective_auth_secret(self) -> str | None:
+        """Return signing secret for web Bearer tokens (prefers `AUTH_SECRET_KEY`)."""
+        if self.auth_secret_key is not None:
+            raw = self.auth_secret_key.get_secret_value().strip()
+            if raw:
+                return raw
+        if self.telegram_bot_token is not None:
+            raw_bot = self.telegram_bot_token.get_secret_value().strip()
+            if raw_bot:
+                return hashlib.sha256(f"cartpilot-web-auth:{raw_bot}".encode()).hexdigest()
+        return None
 
     # Plain @property (not @computed_field): computed fields are included in repr()
     # and model_dump(), which would leak the plaintext password into logs.

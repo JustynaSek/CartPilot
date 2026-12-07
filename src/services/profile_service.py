@@ -368,6 +368,59 @@ class ProfileService:
         await self._profiles.set_staple_products(user_id, cleaned)
         return await self.get_profile(user_id)
 
+    async def update_profile_direct(
+        self,
+        user_id: uuid.UUID,
+        *,
+        preferred_stores: list[str] | None = None,
+        avoided_stores: list[str] | None = None,
+        staple_products: list[str] | None = None,
+        custom_rules: list[str] | None = None,
+        profile_markdown: str | None = None,
+    ) -> UserProfileOutput:
+        """Deterministically update structured profile fields (zero LLM cost, for Web UI)."""
+        current = await self.get_profile(user_id)
+
+        def _norm_stores(stores: list[str]) -> list[str]:
+            seen: set[str] = set()
+            result: list[str] = []
+            for raw in stores:
+                norm = normalize_store_name(raw)
+                if norm and norm not in seen:
+                    seen.add(norm)
+                    result.append(norm)
+            return result
+
+        updated = UserProfileOutput(
+            profile_markdown=(
+                profile_markdown.strip()
+                if profile_markdown is not None
+                else current.profile_markdown
+            ),
+            preferred_stores=(
+                _norm_stores(preferred_stores)
+                if preferred_stores is not None
+                else current.preferred_stores
+            ),
+            avoided_stores=(
+                _norm_stores(avoided_stores)
+                if avoided_stores is not None
+                else current.avoided_stores
+            ),
+            staple_products=(
+                parse_staple_products("\n".join(staple_products))
+                if staple_products is not None
+                else current.staple_products
+            ),
+            custom_rules=(
+                [r.strip() for r in custom_rules if r.strip()]
+                if custom_rules is not None
+                else current.custom_rules
+            ),
+        )
+        await self._profiles.save_profile(user_id, updated, reset_counter=False)
+        return updated
+
     async def get_family_cost_breakdown(
         self,
         *,

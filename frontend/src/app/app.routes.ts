@@ -1,0 +1,16 @@
+import { Routes } from '@angular/router';
+
+import { authGuard, guestGuard } from './core/auth.guard';
+import { AdvisorComponent } from './pages/advisor/advisor.component';
+import { FlyersComponent } from './pages/flyers/flyers.component';
+import { LoginComponent } from './pages/login/login.component';
+import { ProfileComponent } from './pages/profile/profile.component';
+
+export const routes: Routes = [
+  { path: 'login', component: LoginComponent, canActivate: [guestGuard] },
+  { path: 'advisor', component: AdvisorComponent, canActivate: [authGuard] },
+  { path: 'flyers', component: FlyersComponent, canActivate: [authGuard] },
+  { path: 'profile', component: ProfileComponent, canActivate: [authGuard] },
+  { path: '', redirectTo: 'advisor', pathMatch: 'full' },
+  { path: '**', redirectTo: 'advisor' },
+];
