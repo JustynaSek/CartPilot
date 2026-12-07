@@ -19,8 +19,12 @@ from src.providers.fetchers import (
     get_fetchers,
     is_likely_non_grocery,
 )
-from src.providers.fetchers.aldi import AldiFetcher
-from src.providers.fetchers.biedronka import BiedronkaFetcher, parse_biedronka_leaflet_json
+from src.providers.fetchers.aldi import AldiFetcher, parse_aldi_week_dates
+from src.providers.fetchers.biedronka import (
+    BiedronkaFetcher,
+    parse_biedronka_leaflet_json,
+    parse_biedronka_slug_dates,
+)
 from src.providers.fetchers.delikatesy_centrum import DelikatesyCentrumFetcher
 from src.providers.fetchers.dino import DinoFetcher
 from src.providers.fetchers.kaufland import KauflandFetcher
@@ -203,15 +207,15 @@ async def test_stokrotka_fetcher_resolves_igetfile_pdf() -> None:
 
 @pytest.mark.asyncio
 async def test_aldi_fetcher_orders_ipaper_pages_numerically() -> None:
-    listing = '<a href="https://www.aldi.pl/gazetki/2026_cw49_oferta.html">Oferta</a>'
+    listing = '<a href="https://www.aldi.pl/gazetki/2099_cw49_oferta.html">Oferta</a>'
     subpage = """
-    <img src="https://ipaper.ipapercms.dk/aldi-poland/2026/kw49/x/Image.ashx?PageNumber=10">
-    <img src="https://ipaper.ipapercms.dk/aldi-poland/2026/kw49/x/Image.ashx?PageNumber=2">
-    <img src="https://ipaper.ipapercms.dk/aldi-poland/2026/kw49/x/Image.ashx?PageNumber=1">
+    <img src="https://ipaper.ipapercms.dk/aldi-poland/2099/kw49/x/Image.ashx?PageNumber=10">
+    <img src="https://ipaper.ipapercms.dk/aldi-poland/2099/kw49/x/Image.ashx?PageNumber=2">
+    <img src="https://ipaper.ipapercms.dk/aldi-poland/2099/kw49/x/Image.ashx?PageNumber=1">
     """
     routes = {
         "https://www.aldi.pl/gazetki.html": httpx.Response(200, text=listing),
-        "https://www.aldi.pl/gazetki/2026_cw49_oferta.html": httpx.Response(200, text=subpage),
+        "https://www.aldi.pl/gazetki/2099_cw49_oferta.html": httpx.Response(200, text=subpage),
     }
     async with _mock_client(routes) as client:
         flyers = await AldiFetcher().discover(client)
@@ -219,9 +223,9 @@ async def test_aldi_fetcher_orders_ipaper_pages_numerically() -> None:
     assert len(flyers) == 1
     assert flyers[0].kind == "images"
     assert flyers[0].page_image_urls == [
-        "https://ipaper.ipapercms.dk/aldi-poland/2026/kw49/x/Image.ashx?PageNumber=1",
-        "https://ipaper.ipapercms.dk/aldi-poland/2026/kw49/x/Image.ashx?PageNumber=2",
-        "https://ipaper.ipapercms.dk/aldi-poland/2026/kw49/x/Image.ashx?PageNumber=10",
+        "https://ipaper.ipapercms.dk/aldi-poland/2099/kw49/x/Image.ashx?PageNumber=1",
+        "https://ipaper.ipapercms.dk/aldi-poland/2099/kw49/x/Image.ashx?PageNumber=2",
+        "https://ipaper.ipapercms.dk/aldi-poland/2099/kw49/x/Image.ashx?PageNumber=10",
     ]
 
 
@@ -424,3 +428,24 @@ async def test_biedronka_fetcher_skips_playwright_for_non_grocery(
     assert by_key["home99"].is_likely_non_grocery is True
     assert by_key["abc123"].is_likely_non_grocery is False
     assert by_key["abc123"].page_image_urls == ["https://cdn/p1.png", "https://cdn/p2.png"]
+
+
+def test_archival_date_parsers_and_lidl_catalog_filter() -> None:
+    # Aldi ISO week slugs (including 2024/2025 archival slugs)
+    vf_24, vt_24 = parse_aldi_week_dates("24k32g07")
+    assert vf_24 == date(2024, 8, 5)
+    assert vt_24 == date(2024, 8, 11)
+
+    vf_49, vt_49 = parse_aldi_week_dates("2026_cw49_mo_promotion_26k49g01")
+    assert vf_49 == date(2026, 11, 30)
+    assert vt_49 == date(2026, 12, 6)
+
+    # Biedronka `od-DD-MM` slug dates (including Dec -> Jan boundary)
+    b_from, b_to = parse_biedronka_slug_dates("hity-od-21-11", today=date(2026, 12, 4))
+    assert b_from == date(2026, 11, 21)
+    assert b_to == date(2026, 11, 30)  # already expired on 2026-12-04!
+
+    # Household/cleaning and sweets catalogs must NOT be filtered out as non-grocery
+    assert is_likely_non_grocery("Katalog DC48 Produkty pomocne w świątecznych porządkach") is False
+    assert is_likely_non_grocery("wszystkie-kalendarze-adwentowe-1489") is False
+    assert is_likely_non_grocery("Gazetka (gazetka-03-12-czw-kw49)") is False

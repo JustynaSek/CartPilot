@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date
 from urllib.parse import urljoin
 
 import httpx
@@ -22,6 +23,27 @@ _IPAPER_IMG_RE = re.compile(
     r"https://ipaper\.ipapercms\.dk/[^\s\"'<>\\]+Image\.ashx\?PageNumber=(\d+)",
     re.I,
 )
+_ALDI_CW_RE = re.compile(r"(20\d{2})[_-]?cw(\d{1,2})", re.I)
+_ALDI_SHORT_K_RE = re.compile(r"(?:^|[^0-9])(\d{2})k(\d{2})g\d+", re.I)
+
+
+def parse_aldi_week_dates(slug: str) -> tuple[date | None, date | None]:
+    """Parse ISO week from Aldi flyer slugs (e.g. `2026_cw49`, `24k32g07`) -> `(Mon, Sun)`."""
+    year: int | None = None
+    week: int | None = None
+    if m := _ALDI_CW_RE.search(slug):
+        year, week = int(m.group(1)), int(m.group(2))
+    elif m := _ALDI_SHORT_K_RE.search(slug):
+        year, week = 2000 + int(m.group(1)), int(m.group(2))
+
+    if year is None or week is None:
+        return None, None
+    try:
+        monday = date.fromisocalendar(year, week, 1)
+        sunday = date.fromisocalendar(year, week, 7)
+        return monday, sunday
+    except ValueError:
+        return None, None
 
 
 class AldiFetcher:
@@ -42,6 +64,28 @@ class AldiFetcher:
         discovered: list[DiscoveredFlyer] = []
 
         for sub_url in subpages:
+            slug = sub_url.rsplit("/", maxsplit=1)[-1].removesuffix(".html")
+            title = slug.replace("_", " ").replace("-", " ")
+            valid_from, valid_to = parse_aldi_week_dates(slug)
+            non_grocery = is_likely_non_grocery(slug)
+
+            # Skip fetching subpage HTML when the slug is clearly archival or non-grocery.
+            if non_grocery or (valid_to is not None and valid_to < date.today()):
+                discovered.append(
+                    DiscoveredFlyer(
+                        store_name=self.store_name,
+                        source_key=sub_url,
+                        title=title,
+                        source_url=sub_url,
+                        kind="images",
+                        page_image_urls=[],
+                        valid_from=valid_from,
+                        valid_to=valid_to,
+                        is_likely_non_grocery=non_grocery,
+                    )
+                )
+                continue
+
             try:
                 sub_resp = await client.get(sub_url, follow_redirects=True)
                 sub_resp.raise_for_status()
@@ -58,9 +102,6 @@ class AldiFetcher:
                 continue
 
             ordered_urls = [pages_by_num[n] for n in sorted(pages_by_num)]
-            slug = sub_url.rsplit("/", maxsplit=1)[-1].removesuffix(".html")
-            title = slug.replace("_", " ").replace("-", " ")
-
             discovered.append(
                 DiscoveredFlyer(
                     store_name=self.store_name,
@@ -69,7 +110,9 @@ class AldiFetcher:
                     source_url=sub_url,
                     kind="images",
                     page_image_urls=ordered_urls,
-                    is_likely_non_grocery=is_likely_non_grocery(slug),
+                    valid_from=valid_from,
+                    valid_to=valid_to,
+                    is_likely_non_grocery=False,
                 )
             )
         return discovered

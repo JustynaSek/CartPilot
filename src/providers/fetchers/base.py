@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import io
 import re
 from datetime import date
 from typing import Literal, Protocol
 
 import httpx
-from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
+
+from src.providers.pdf_flyer_provider import (
+    DEFAULT_MAX_IMAGE_SIDE,
+    normalize_image_bytes_to_jpeg,
+)
 
 DEFAULT_FETCH_HEADERS: dict[str, str] = {
     "User-Agent": (
@@ -106,13 +109,14 @@ class FlyerFetcher(Protocol):
     async def discover(self, client: httpx.AsyncClient) -> list[DiscoveredFlyer]: ...
 
 
-def _to_jpeg_bytes(raw: bytes, *, quality: int = 85) -> bytes:
-    """Normalize any downloaded image (PNG/WebP/JPEG) into compact RGB JPEG bytes in RAM."""
-    with Image.open(io.BytesIO(raw)) as img:
-        rgb = img.convert("RGB")
-        buf = io.BytesIO()
-        rgb.save(buf, format="JPEG", quality=quality, optimize=True)
-        return buf.getvalue()
+def _to_jpeg_bytes(
+    raw: bytes,
+    *,
+    max_side: int | None = DEFAULT_MAX_IMAGE_SIDE,
+    quality: int = 82,
+) -> bytes:
+    """Normalize and downscale any downloaded image (PNG/WebP/JPEG) into compact JPEG in RAM."""
+    return normalize_image_bytes_to_jpeg(raw, max_side=max_side, quality=quality)
 
 
 async def download_flyer_payload(
@@ -121,6 +125,7 @@ async def download_flyer_payload(
     *,
     max_pages: int | None = None,
     image_concurrency: int = 4,
+    max_image_side: int | None = DEFAULT_MAX_IMAGE_SIDE,
 ) -> FlyerPayload:
     """Download a discovered flyer strictly into RAM (PDF bytes or normalized JPEG page images)."""
     if flyer.kind == "pdf":
@@ -140,7 +145,7 @@ async def download_flyer_payload(
         async with semaphore:
             resp = await client.get(url, follow_redirects=True)
             resp.raise_for_status()
-            jpeg = await asyncio.to_thread(_to_jpeg_bytes, resp.content)
+            jpeg = await asyncio.to_thread(_to_jpeg_bytes, resp.content, max_side=max_image_side)
             return page_num, jpeg
 
     pages = await asyncio.gather(

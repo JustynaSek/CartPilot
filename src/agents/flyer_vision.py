@@ -4,12 +4,23 @@ Extracts structured grocery/household offers from a single flyer page image in R
 """
 
 from datetime import date
+from typing import Literal
 
+from google.genai import types as genai_types
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.agent import AgentRunResult
+from pydantic_ai.models.google import GoogleModelSettings
 
 from src.core.models_registry import ModelRef, resolve_model
 from src.domain.schemas import FlyerPageExtraction
+
+MediaResolutionLevel = Literal["low", "medium", "high"]
+
+_MEDIA_RESOLUTION_MAP: dict[MediaResolutionLevel, genai_types.MediaResolution] = {
+    "low": genai_types.MediaResolution.MEDIA_RESOLUTION_LOW,
+    "medium": genai_types.MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+    "high": genai_types.MediaResolution.MEDIA_RESOLUTION_HIGH,
+}
 
 FLYER_VISION_INSTRUCTIONS = """\
 Jesteś precyzyjnym ekstraktorem ofert promocyjnych z polskich gazetek supermarketów \
@@ -96,6 +107,7 @@ async def extract_flyer_page(
     default_valid_to: date | None = None,
     media_type: str = "image/jpeg",
     model: ModelRef | None = None,
+    media_resolution: MediaResolutionLevel | None = "medium",
 ) -> AgentRunResult[FlyerPageExtraction]:
     """Extract grocery promotional offers from one rendered flyer page in memory."""
     context_parts = [
@@ -110,10 +122,21 @@ async def extract_flyer_page(
         "Wyciągnij wszystkie oferty spożywcze i chemii domowej z tej strony gazetki."
     )
 
+    resolved = resolve_model(model, tier="flyer")
+    is_google_model = (isinstance(resolved, str) and resolved.startswith("google:")) or (
+        "google" in getattr(resolved, "model_name", "").lower()
+    )
+    model_settings = (
+        GoogleModelSettings(google_video_resolution=_MEDIA_RESOLUTION_MAP[media_resolution])
+        if (media_resolution is not None and is_google_model)
+        else None
+    )
+
     return await flyer_vision_agent.run(
         [
             " ".join(context_parts),
             BinaryContent(data=image_bytes, media_type=media_type),
         ],
-        model=resolve_model(model, tier="flyer"),
+        model=resolved,
+        model_settings=model_settings,
     )

@@ -22,6 +22,10 @@ on:
         description: "Optional cap on new flyers per store (default: 4)"
         required: false
         default: "4"
+      max_total_pages:
+        description: "Hard cost guard: max total Vision pages per run (default: 250)"
+        required: false
+        default: "250"
 
 concurrency:
   group: sync-flyers
@@ -81,4 +85,9 @@ jobs:
             MAX_PER_STORE="4"
           fi
           ARGS+=(--max-flyers-per-store "$MAX_PER_STORE")
+          MAX_TOTAL="${{ inputs.max_total_pages }}"
+          if [ -z "$MAX_TOTAL" ]; then
+            MAX_TOTAL="250"
+          fi
+          ARGS+=(--max-total-pages "$MAX_TOTAL")
           uv run python -m src.services.flyer_sync_cli "${ARGS[@]}"

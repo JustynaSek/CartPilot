@@ -9,8 +9,8 @@ from src.agents.advisor import AdvisorDeps, advise_shopping
 from src.agents.chat_router import route_chat_message
 from src.core.config import Settings, get_settings
 from src.core.models_registry import ModelRef, resolve_model
-from src.db.repositories import AgentRunRepository
-from src.domain.schemas import ChatIntent, ShoppingAdviceOutput
+from src.db.repositories import AgentRunRepository, ProfileRepository
+from src.domain.schemas import ChatIntent, ShoppingAdviceOutput, UserProfileOutput
 from src.services.embeddings import EmbeddingService
 from src.services.telemetry import run_tracked_agent
 
@@ -60,6 +60,7 @@ class AdvisorService:
         *,
         today: date | None = None,
         trigger_type: str = "telegram_chat",
+        preload_profile: bool = True,
     ) -> ShoppingAdviceOutput:
         """Run the Tool-Use Shopping Advisor against the user's 3-layer memory and active offers."""
         deps = AdvisorDeps(
@@ -68,6 +69,16 @@ class AdvisorService:
             embedding_service=self._embeddings,
             today=today or date.today(),
         )
+        preloaded_profile: UserProfileOutput | None = None
+        if preload_profile:
+            profile_row = await ProfileRepository(self._session).get_or_create(user_id)
+            preloaded_profile = UserProfileOutput(
+                profile_markdown=profile_row.profile_markdown,
+                preferred_stores=list(profile_row.preferred_stores),
+                avoided_stores=list(profile_row.avoided_stores),
+                custom_rules=[str(r) for r in profile_row.custom_rules],
+            )
+
         model = resolve_model(self._advisor_model, tier="reasoning", settings=self._settings)
         result = await run_tracked_agent(
             repo=self._agent_runs,
@@ -75,6 +86,11 @@ class AdvisorService:
             trigger_type=trigger_type,
             agent_name="advisor",
             model=model,
-            call=lambda: advise_shopping(question, deps=deps, model=model),
+            call=lambda: advise_shopping(
+                question,
+                deps=deps,
+                model=model,
+                preloaded_profile=preloaded_profile,
+            ),
         )
         return result.output

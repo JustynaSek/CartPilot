@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import date, timedelta
 
 import pypdfium2 as pdfium
+from PIL import Image
 from pydantic_ai.agent import AgentRunResult
 
 from src.agents.flyer_vision import extract_flyer_page
@@ -25,13 +26,50 @@ PageCallRunner = Callable[
 ]
 
 
+# 1536px fits cleanly inside 2x2 Gemini 768px vision tiles (same tile token budget as 1280px,
+# while preserving ~20% sharper packaging text like "bez laktozy" and small per-kg prices).
+DEFAULT_MAX_IMAGE_SIDE = 1536
+
+
+def encode_pil_to_jpeg(
+    pil_img: Image.Image,
+    *,
+    max_side: int | None = DEFAULT_MAX_IMAGE_SIDE,
+    quality: int = 82,
+) -> bytes:
+    """Convert a PIL image to RGB JPEG bytes, optionally downscaling its longest side."""
+    rgb = pil_img.convert("RGB")
+    if max_side is not None and max_side > 0:
+        w, h = rgb.size
+        longest = max(w, h)
+        if longest > max_side:
+            ratio = max_side / float(longest)
+            new_size = (max(1, round(w * ratio)), max(1, round(h * ratio)))
+            rgb = rgb.resize(new_size, Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    rgb.save(buf, format="JPEG", quality=quality, optimize=True)
+    return buf.getvalue()
+
+
+def normalize_image_bytes_to_jpeg(
+    raw: bytes,
+    *,
+    max_side: int | None = DEFAULT_MAX_IMAGE_SIDE,
+    quality: int = 82,
+) -> bytes:
+    """Decode any image bytes (PNG/WebP/JPEG) and encode as compact downscaled JPEG in RAM."""
+    with Image.open(io.BytesIO(raw)) as img:
+        return encode_pil_to_jpeg(img, max_side=max_side, quality=quality)
+
+
 def render_pdf_pages_to_jpeg(
     pdf_bytes: bytes,
     *,
     dpi: int = 150,
     page_numbers: Sequence[int] | None = None,
     max_pages: int | None = None,
-    jpeg_quality: int = 85,
+    jpeg_quality: int = 82,
+    max_side: int | None = DEFAULT_MAX_IMAGE_SIDE,
 ) -> list[tuple[int, bytes]]:
     """Render selected PDF pages to JPEG bytes strictly in memory (1-based page numbers).
 
@@ -52,10 +90,12 @@ def render_pdf_pages_to_jpeg(
             page = doc[idx]
             try:
                 bitmap = page.render(scale=scale)
-                pil_img = bitmap.to_pil().convert("RGB")
-                buf = io.BytesIO()
-                pil_img.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
-                rendered.append((idx + 1, buf.getvalue()))
+                jpeg = encode_pil_to_jpeg(
+                    bitmap.to_pil(),
+                    max_side=max_side,
+                    quality=jpeg_quality,
+                )
+                rendered.append((idx + 1, jpeg))
             finally:
                 page.close()
         return rendered
