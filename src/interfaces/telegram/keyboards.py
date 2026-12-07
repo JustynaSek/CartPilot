@@ -25,6 +25,11 @@ class NotificationPrefCallback(CallbackData, prefix="notif"):
     action: Literal["enable", "disable"]
 
 
+class StoreFormatCallback(CallbackData, prefix="sfmt"):
+    store: str
+    fmt: str
+
+
 def receipt_review_keyboard(receipt_id: uuid.UUID) -> InlineKeyboardMarkup:
     """Human-in-the-loop buttons shown when a receipt still has a sum mismatch after Reflection."""
     rid = str(receipt_id)
@@ -86,3 +91,22 @@ def notifications_keyboard(*, enabled: bool) -> InlineKeyboardMarkup:
             callback_data=NotificationPrefCallback(action="enable").pack(),
         )
     return InlineKeyboardMarkup(inline_keyboard=[[btn]])
+
+
+def store_format_keyboard(
+    store_name: str,
+    formats: tuple[str, ...],
+) -> InlineKeyboardMarkup:
+    """Inline buttons letting the user pick their preferred format for a multi-format chain."""
+    row: list[InlineKeyboardButton] = [
+        InlineKeyboardButton(
+            text=fmt.replace("_", " ").title(),
+            callback_data=StoreFormatCallback(store=store_name, fmt=fmt).pack(),
+        )
+        for fmt in formats
+    ]
+    all_btn = InlineKeyboardButton(
+        text="Wszystkie / różne",
+        callback_data=StoreFormatCallback(store=store_name, fmt="all").pack(),
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[row, [all_btn]])

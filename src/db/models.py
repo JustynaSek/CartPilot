@@ -212,6 +212,7 @@ class Offer(Base):
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     store_name: Mapped[str] = mapped_column(String(80))
+    store_format: Mapped[str] = mapped_column(String(40), server_default=text("''"))
     product_name: Mapped[str] = mapped_column(String(255))
     normalized_name: Mapped[str] = mapped_column(String(160))
     category: Mapped[str] = mapped_column(String(60))
@@ -300,6 +301,7 @@ class PriceBenchmark(Base):
         UniqueConstraint(
             "normalized_name",
             "store_name",
+            "store_format",
             "source_type",
             "unit",
             name="uq_price_benchmarks_key",
@@ -309,6 +311,7 @@ class PriceBenchmark(Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     normalized_name: Mapped[str] = mapped_column(String(160))
     store_name: Mapped[str] = mapped_column(String(80))
+    store_format: Mapped[str] = mapped_column(String(40), server_default=text("''"))
     source_type: Mapped[str] = mapped_column(String(16))
     unit: Mapped[str] = mapped_column(String(20), server_default=text("'szt'"))
     min_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))

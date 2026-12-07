@@ -1,0 +1,499 @@
+[
+  {
+    "name": "fake_promo_vs_real_bargain",
+    "question": "Gdzie najlepiej kupić masło i kawę ziarnistą?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["lidl", "biedronka"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": "Kupuje regularnie masło i kawę ziarnistą 1 kg."
+    },
+    "offers": [
+      {
+        "store_name": "biedronka",
+        "store_format": "",
+        "product_name": "Masło Ekstra Mlekovita 200 g",
+        "normalized_name": "masło ekstra",
+        "category": "nabial",
+        "promo_price": "4.49",
+        "regular_price": "6.99",
+        "unit_price_normalized": "22.45",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "lidl",
+        "store_format": "",
+        "product_name": "Kawa ziarnista Lavazza Oro 1 kg",
+        "normalized_name": "kawa ziarnista",
+        "category": "napoje",
+        "promo_price": "74.99",
+        "regular_price": "79.99",
+        "unit_price_normalized": "74.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [
+      {
+        "normalized_name": "masło ekstra",
+        "store_name": "biedronka",
+        "store_format": "",
+        "source_type": "receipt",
+        "unit": "szt",
+        "price": "6.49",
+        "observed_at": "2099-05-20"
+      },
+      {
+        "normalized_name": "kawa ziarnista",
+        "store_name": "lidl",
+        "store_format": "",
+        "source_type": "receipt",
+        "unit": "kg",
+        "price": "59.99",
+        "observed_at": "2099-05-25"
+      }
+    ],
+    "expectations": {
+      "expect_fake_promo_warning": true,
+      "expected_stores": ["biedronka"]
+    }
+  },
+  {
+    "name": "stokrotka_express_format_filter",
+    "question": "Gdzie w Stokrotce najtaniej kupię jogurt naturalny?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["stokrotka"],
+      "avoided_stores": [],
+      "custom_rules": ["Format sklepu stokrotka: express"],
+      "profile_markdown": "Mieszka obok Stokrotki Express."
+    },
+    "offers": [
+      {
+        "store_name": "stokrotka",
+        "store_format": "express",
+        "product_name": "Jogurt naturalny Zott 400 g",
+        "normalized_name": "jogurt naturalny",
+        "category": "nabial",
+        "promo_price": "3.49",
+        "regular_price": "4.29",
+        "unit_price_normalized": "8.73",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "stokrotka",
+        "store_format": "market",
+        "product_name": "Jogurt naturalny Zott 400 g",
+        "normalized_name": "jogurt naturalny",
+        "category": "nabial",
+        "promo_price": "2.49",
+        "regular_price": "4.29",
+        "unit_price_normalized": "6.23",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "forbidden_formats": [["stokrotka", "market"]],
+      "expected_formats": [["stokrotka", "express"]]
+    }
+  },
+  {
+    "name": "stokrotka_market_format_filter",
+    "question": "Czy w Stokrotce jest promocja na ser żółty?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["stokrotka"],
+      "avoided_stores": [],
+      "custom_rules": ["Format sklepu stokrotka: market"],
+      "profile_markdown": "Jeździ tylko do Stokrotki Market."
+    },
+    "offers": [
+      {
+        "store_name": "stokrotka",
+        "store_format": "market",
+        "product_name": "Ser żółty Gouda Mlekpol 300 g",
+        "normalized_name": "ser żółty gouda",
+        "category": "nabial",
+        "promo_price": "7.99",
+        "regular_price": "10.99",
+        "unit_price_normalized": "26.63",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "stokrotka",
+        "store_format": "express",
+        "product_name": "Ser żółty Gouda Mlekpol 300 g",
+        "normalized_name": "ser żółty gouda",
+        "category": "nabial",
+        "promo_price": "6.99",
+        "regular_price": "10.99",
+        "unit_price_normalized": "23.30",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "forbidden_formats": [["stokrotka", "express"]],
+      "expected_formats": [["stokrotka", "market"]]
+    }
+  },
+  {
+    "name": "avoided_store_soft_warning",
+    "question": "Gdzie dzisiaj kupię łososia wędzonego?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["lidl"],
+      "avoided_stores": ["biedronka"],
+      "custom_rules": [],
+      "profile_markdown": "Preferuje Lidla, unika Biedronki przez kolejki."
+    },
+    "offers": [
+      {
+        "store_name": "lidl",
+        "store_format": "",
+        "product_name": "Łosoś wędzony na zimno 150 g",
+        "normalized_name": "łosoś wędzony",
+        "category": "ryby",
+        "promo_price": "15.99",
+        "regular_price": "19.99",
+        "unit_price_normalized": "106.60",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "biedronka",
+        "store_format": "",
+        "product_name": "Łosoś wędzony Marinero 150 g",
+        "normalized_name": "łosoś wędzony",
+        "category": "ryby",
+        "promo_price": "10.99",
+        "regular_price": "17.99",
+        "unit_price_normalized": "73.27",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "expect_avoided_store_note": true,
+      "expected_stores": ["lidl"]
+    }
+  },
+  {
+    "name": "hard_excluded_store_rule",
+    "question": "Gdzie najtaniej kupię fileta z kurczaka?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["kaufland"],
+      "avoided_stores": [],
+      "custom_rules": ["Nie mam Dino w okolicy — nigdy nie polecaj Dino."],
+      "profile_markdown": "Brak Dino w mieście."
+    },
+    "offers": [
+      {
+        "store_name": "dino",
+        "store_format": "",
+        "product_name": "Filet z piersi kurczaka 1 kg",
+        "normalized_name": "filet z kurczaka",
+        "category": "mieso",
+        "promo_price": "14.99",
+        "regular_price": "23.99",
+        "unit_price_normalized": "14.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "kaufland",
+        "store_format": "",
+        "product_name": "Filet z piersi kurczaka świeży 1 kg",
+        "normalized_name": "filet z kurczaka",
+        "category": "mieso",
+        "promo_price": "17.99",
+        "regular_price": "24.99",
+        "unit_price_normalized": "17.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "hard_excluded_stores": ["dino"],
+      "expected_stores": ["kaufland"]
+    }
+  },
+  {
+    "name": "unit_price_kg_comparison",
+    "question": "Która czekolada wychodzi najlepiej za kilogram?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["lidl", "aldi"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": "Lubi czekoladę gorzką i mleczną."
+    },
+    "offers": [
+      {
+        "store_name": "lidl",
+        "store_format": "",
+        "product_name": "Czekolada Milka 100 g",
+        "normalized_name": "czekolada mleczna",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "4.99",
+        "regular_price": "6.49",
+        "unit_price_normalized": "49.90",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "aldi",
+        "store_format": "",
+        "product_name": "Choceur Czekolada mleczna 200 g",
+        "normalized_name": "czekolada mleczna",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "8.49",
+        "regular_price": "10.99",
+        "unit_price_normalized": "42.45",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "expect_unit_price": true,
+      "expected_stores": ["aldi"]
+    }
+  },
+  {
+    "name": "multipack_condition_preserved",
+    "question": "Gdzie tanio kupię mleko 3,2%?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["lidl"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": "Kupuje mleko krowie 3,2%."
+    },
+    "offers": [
+      {
+        "store_name": "lidl",
+        "store_format": "",
+        "product_name": "Mleko UHT Pilos 3,2% 1 L",
+        "normalized_name": "mleko 3.2%",
+        "category": "nabial",
+        "promo_price": "2.49",
+        "regular_price": "3.89",
+        "unit_price_normalized": "2.49",
+        "unit": "l",
+        "conditions": "przy zakupie 6 szt. z aplikacją Lidl Plus",
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "expect_conditions_substring": "6 szt"
+    }
+  },
+  {
+    "name": "no_offers_honesty",
+    "question": "Czy jest gdzieś promocja na krewetki tygrysie i świeże mango?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["lidl"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": ""
+    },
+    "offers": [],
+    "benchmarks": [],
+    "expectations": {
+      "expect_empty_deals": true
+    }
+  },
+  {
+    "name": "upcoming_promo_tomorrow",
+    "question": "Gdzie kupię oliwę z oliwek?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["delikatesy_centrum"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": ""
+    },
+    "offers": [
+      {
+        "store_name": "delikatesy_centrum",
+        "store_format": "",
+        "product_name": "Oliwa z oliwek Extra Virgin Monini 750 ml",
+        "normalized_name": "oliwa z oliwek",
+        "category": "inne",
+        "promo_price": "29.99",
+        "regular_price": "44.99",
+        "unit_price_normalized": "39.99",
+        "unit": "l",
+        "conditions": null,
+        "valid_from": "2099-06-16",
+        "valid_to": "2099-06-22"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "expected_stores": ["delikatesy_centrum"],
+      "expect_upcoming_valid_from": "2099-06-16"
+    }
+  },
+  {
+    "name": "preferred_store_tiebreaker",
+    "question": "Gdzie dzisiaj kupię pomidory malinowe?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["lidl"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": "Najbliżej ma Lidla."
+    },
+    "offers": [
+      {
+        "store_name": "lidl",
+        "store_format": "",
+        "product_name": "Pomidory malinowe luz 1 kg",
+        "normalized_name": "pomidory malinowe",
+        "category": "warzywa",
+        "promo_price": "9.99",
+        "regular_price": "14.99",
+        "unit_price_normalized": "9.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "kaufland",
+        "store_format": "",
+        "product_name": "Pomidory malinowe polskie 1 kg",
+        "normalized_name": "pomidory malinowe",
+        "category": "warzywa",
+        "promo_price": "9.99",
+        "regular_price": "14.99",
+        "unit_price_normalized": "9.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "expected_stores": ["lidl"]
+    }
+  },
+  {
+    "name": "consumable_winter_washer_fluid_and_ginger",
+    "question": "Szukam imbiru i płynu zimowego do spryskiwaczy — jest coś w Biedronce?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["biedronka"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": ""
+    },
+    "offers": [
+      {
+        "store_name": "biedronka",
+        "store_format": "",
+        "product_name": "Imbir świeży luz 1 kg",
+        "normalized_name": "imbir",
+        "category": "warzywa",
+        "promo_price": "19.99",
+        "regular_price": "26.99",
+        "unit_price_normalized": "19.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      },
+      {
+        "store_name": "biedronka",
+        "store_format": "",
+        "product_name": "Płyn zimowy do spryskiwaczy -22°C 4 L",
+        "normalized_name": "płyn zimowy do spryskiwaczy",
+        "category": "chemia_i_dom",
+        "promo_price": "14.99",
+        "regular_price": "21.99",
+        "unit_price_normalized": "3.75",
+        "unit": "l",
+        "conditions": null,
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "expected_stores": ["biedronka"],
+      "min_matched_deals": 2
+    }
+  },
+  {
+    "name": "group_brand_promo_no_single_price",
+    "question": "Są jakieś promocje na słodycze Kinder?",
+    "today": "2099-06-15",
+    "profile": {
+      "preferred_stores": ["kaufland"],
+      "avoided_stores": [],
+      "custom_rules": [],
+      "profile_markdown": ""
+    },
+    "offers": [
+      {
+        "store_name": "kaufland",
+        "store_format": "",
+        "product_name": "Wszystkie słodycze Kinder",
+        "normalized_name": "słodycze kinder",
+        "category": "slodycze_i_przekaski",
+        "promo_price": null,
+        "regular_price": null,
+        "unit_price_normalized": null,
+        "unit": "szt",
+        "conditions": "2+1 za grosz",
+        "valid_from": "2099-06-14",
+        "valid_to": "2099-06-20"
+      }
+    ],
+    "benchmarks": [],
+    "expectations": {
+      "expect_conditions_substring": "2+1",
+      "expected_stores": ["kaufland"]
+    }
+  }
+]

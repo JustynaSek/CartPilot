@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -19,6 +20,32 @@ _PRESS_URL_RE = re.compile(
     r"https://www\.biedronka\.pl/pl/press,id,([a-zA-Z0-9]+),title,([a-zA-Z0-9_-]+)",
     re.I,
 )
+_BIEDRONKA_START_RE = re.compile(r"od[-_](\d{1,2})[-_](\d{1,2})(?:$|[-_])", re.I)
+
+
+def parse_biedronka_slug_dates(
+    slug: str,
+    *,
+    today: date | None = None,
+    validity_days: int = 9,
+) -> tuple[date | None, date | None]:
+    """Parse `od-DD-MM` from Biedronka slugs to filter out stale flyers before Playwright runs."""
+    m = _BIEDRONKA_START_RE.search(slug)
+    if not m:
+        return None, None
+    ref = today or date.today()
+    day, month = int(m.group(1)), int(m.group(2))
+    year = ref.year
+    # Handle Dec/Jan year boundary cleanly
+    if month == 12 and ref.month == 1:
+        year -= 1
+    elif month == 1 and ref.month == 12:
+        year += 1
+    try:
+        start = date(year, month, day)
+    except ValueError:
+        return None, None
+    return start, start + timedelta(days=validity_days)
 
 
 def parse_biedronka_leaflet_json(data: Any) -> list[str]:
@@ -136,12 +163,16 @@ class BiedronkaFetcher:
                 seen_ids[press_id] = (press_id, slug, canonical_url)
 
         discovered: list[DiscoveredFlyer] = []
-        to_browse: list[tuple[str, str, str]] = []
+        to_browse: list[tuple[str, str, str, date | None, date | None]] = []
+        ref_today = date.today()
 
         for press_id, slug, url in seen_ids.values():
             title = slug.replace("-", " ")
-            if is_likely_non_grocery(slug):
-                # Skip launching Playwright for non-grocery catalogs (home, toys, ebooks).
+            valid_from, valid_to = parse_biedronka_slug_dates(slug, today=ref_today)
+            non_grocery = is_likely_non_grocery(slug)
+            is_expired = valid_to is not None and valid_to < ref_today
+            if non_grocery or is_expired:
+                # Skip launching Playwright for non-grocery or already-expired flyers.
                 discovered.append(
                     DiscoveredFlyer(
                         store_name=self.store_name,
@@ -150,17 +181,20 @@ class BiedronkaFetcher:
                         source_url=url,
                         kind="images",
                         page_image_urls=[],
-                        is_likely_non_grocery=True,
+                        valid_from=valid_from,
+                        valid_to=valid_to,
+                        is_likely_non_grocery=non_grocery,
                     )
                 )
             else:
-                to_browse.append((press_id, slug, url))
+                to_browse.append((press_id, slug, url, valid_from, valid_to))
 
         if to_browse:
             pages_by_id = await _capture_leaflet_pages_via_playwright(
-                to_browse, timeout_ms=self._timeout_ms
+                [(pid, slug, url) for pid, slug, url, _vf, _vt in to_browse],
+                timeout_ms=self._timeout_ms,
             )
-            for press_id, slug, url in to_browse:
+            for press_id, slug, url, valid_from, valid_to in to_browse:
                 page_urls = pages_by_id.get(press_id, [])
                 if not page_urls:
                     logger.warning(
@@ -177,6 +211,8 @@ class BiedronkaFetcher:
                         source_url=url,
                         kind="images",
                         page_image_urls=page_urls,
+                        valid_from=valid_from,
+                        valid_to=valid_to,
                         is_likely_non_grocery=False,
                     )
                 )

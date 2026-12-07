@@ -28,6 +28,7 @@ class PriceObservation(BaseModel):
 
     normalized_name: str
     store_name: str
+    store_format: str = ""
     source_type: PriceBenchmarkSource
     unit: str = "szt"
     price: Decimal
@@ -42,6 +43,7 @@ class PriceBenchmarkHit(BaseModel):
 
     normalized_name: str
     store_name: str
+    store_format: str = ""
     source_type: PriceBenchmarkSource
     unit: str
     min_price: Decimal
@@ -56,22 +58,24 @@ def _aggregate_batch(
     observations: Sequence[PriceObservation],
 ) -> list[dict[str, object]]:
     """Pre-aggregate duplicate keys inside one batch so PostgreSQL `ON CONFLICT` never collides."""
-    grouped: dict[tuple[str, str, str, str], dict[str, object]] = {}
+    grouped: dict[tuple[str, str, str, str, str], dict[str, object]] = {}
 
     for obs in observations:
         norm = obs.normalized_name.strip().lower()[:160]
         store = obs.store_name.strip().lower()[:80]
+        fmt = (obs.store_format or "").strip().lower()[:40]
         unit = (obs.unit or "szt").strip().lower()[:20]
         price = obs.price.quantize(Decimal("0.01"))
         if not norm or not store or price <= Decimal("0"):
             continue
 
-        key = (norm, store, obs.source_type, unit)
+        key = (norm, store, fmt, obs.source_type, unit)
         existing = grouped.get(key)
         if existing is None:
             grouped[key] = {
                 "normalized_name": norm,
                 "store_name": store,
+                "store_format": fmt,
                 "source_type": obs.source_type,
                 "unit": unit,
                 "min_price": price,
@@ -168,6 +172,7 @@ class PriceBenchmarkRepository:
                 PriceBenchmarkHit(
                     normalized_name=row.normalized_name,
                     store_name=row.store_name,
+                    store_format=row.store_format,
                     source_type=row.source_type,  # type: ignore[arg-type]
                     unit=row.unit,
                     min_price=row.min_price,

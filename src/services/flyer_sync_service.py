@@ -32,6 +32,7 @@ FlyerSyncStatus = Literal[
     "skipped_already_ingested",
     "skipped_non_grocery",
     "skipped_expired",
+    "skipped_budget_limit",
     "error",
 ]
 
@@ -110,6 +111,7 @@ class FlyerSyncService:
         dry_run: bool = False,
         include_non_grocery: bool = False,
         max_pages: int | None = None,
+        max_total_pages: int | None = None,
         max_flyers_per_store: int | None = None,
         dpi: int = 150,
         max_concurrency: int = 3,
@@ -128,6 +130,7 @@ class FlyerSyncService:
                 dry_run=dry_run,
                 include_non_grocery=include_non_grocery,
                 max_pages=max_pages,
+                max_total_pages=max_total_pages,
                 max_flyers_per_store=max_flyers_per_store,
                 dpi=dpi,
                 max_concurrency=max_concurrency,
@@ -143,6 +146,7 @@ class FlyerSyncService:
                 dry_run=dry_run,
                 include_non_grocery=include_non_grocery,
                 max_pages=max_pages,
+                max_total_pages=max_total_pages,
                 max_flyers_per_store=max_flyers_per_store,
                 dpi=dpi,
                 max_concurrency=max_concurrency,
@@ -159,6 +163,7 @@ class FlyerSyncService:
         dry_run: bool,
         include_non_grocery: bool,
         max_pages: int | None,
+        max_total_pages: int | None,
         max_flyers_per_store: int | None,
         dpi: int,
         max_concurrency: int,
@@ -166,6 +171,7 @@ class FlyerSyncService:
         items: list[FlyerSyncItemResult],
         store_errors: dict[str, str],
     ) -> FlyerSyncReport:
+        total_pages_used = 0
         for fetcher in active_fetchers:
             try:
                 discovered = await fetcher.discover(client)
@@ -208,15 +214,27 @@ class FlyerSyncService:
                 if self._flyer_service is None or self._ingested is None or self._session is None:
                     raise RuntimeError("Database session is required when dry_run=False.")
 
+                if max_total_pages is not None and total_pages_used >= max_total_pages:
+                    items.append(self._make_item(flyer, "skipped_budget_limit"))
+                    continue
+
+                effective_max_pages = max_pages
+                if max_total_pages is not None:
+                    remaining = max_total_pages - total_pages_used
+                    effective_max_pages = (
+                        min(max_pages, remaining) if max_pages is not None else remaining
+                    )
+
                 try:
                     result = await self._ingest_one(
                         client,
                         flyer,
                         dpi=dpi,
-                        max_pages=max_pages,
+                        max_pages=effective_max_pages,
                         max_concurrency=max_concurrency,
                         ref_today=ref_today,
                     )
+                    total_pages_used += result.pages_processed
                     await self._ingested.record(
                         store_name=flyer.store_name,
                         flyer_hash=flyer.flyer_hash,
@@ -281,6 +299,7 @@ class FlyerSyncService:
             return await self._flyer_service.ingest_pdf(
                 pdf_bytes=payload.pdf_bytes,
                 store_name=flyer.store_name,
+                store_format=flyer.store_format,
                 trigger_type="auto_flyer",
                 reference_date=ref_today,
                 default_valid_from=flyer.valid_from,
@@ -292,6 +311,7 @@ class FlyerSyncService:
         return await self._flyer_service.ingest_page_images(
             pages=payload.page_images,
             store_name=flyer.store_name,
+            store_format=flyer.store_format,
             trigger_type="auto_flyer",
             reference_date=ref_today,
             default_valid_from=flyer.valid_from,

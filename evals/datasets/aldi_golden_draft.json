@@ -1,0 +1,365 @@
+[
+  {
+    "page_number": 1,
+    "store_name": "aldi",
+    "is_non_grocery_page": false,
+    "offers": [
+      {
+        "product_name": "Mięsne Specjały Mięso mielone z łopatki wieprzowej 500 g",
+        "normalized_name": "mięso mielone z łopatki wieprzowej",
+        "category": "mieso",
+        "promo_price": "5.5",
+        "regular_price": "10.99",
+        "unit_price_normalized": "10.99",
+        "unit": "kg",
+        "conditions": "1+1 gratis; limit: 6 szt. na klienta",
+        "valid_from": "2026-11-30",
+        "valid_to": "2026-12-06"
+      },
+      {
+        "product_name": "Eduscho Kawa mielona Family Classic Coffee 500 g",
+        "normalized_name": "kawa mielona",
+        "category": "napoje",
+        "promo_price": "19",
+        "regular_price": "37.99",
+        "unit_price_normalized": "37.99",
+        "unit": "kg",
+        "conditions": "1+1 gratis; limit: 2 szt. na klienta",
+        "valid_from": "2026-12-03",
+        "valid_to": "2026-12-06"
+      },
+      {
+        "product_name": "Wesoły Kurnik Jaja z wolnego wybiegu L 10 szt.",
+        "normalized_name": "jajka z wolnego wybiegu",
+        "category": "nabial",
+        "promo_price": "9.74",
+        "regular_price": "12.99",
+        "unit_price_normalized": "0.97",
+        "unit": "szt",
+        "conditions": "-50% na co drugi produkt (12,99 + 6,49 przy zakupie 2 szt.)",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Trader Joe's Śliwki suszone 300 g",
+        "normalized_name": "śliwki suszone",
+        "category": "owoce",
+        "promo_price": "5.99",
+        "regular_price": "8.99",
+        "unit_price_normalized": "19.97",
+        "unit": "kg",
+        "conditions": "2+1 gratis",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Łaciate Masło ekstra 200 g",
+        "normalized_name": "masło ekstra",
+        "category": "nabial",
+        "promo_price": "3.99",
+        "regular_price": "5.99",
+        "unit_price_normalized": "19.95",
+        "unit": "kg",
+        "conditions": "-33% przy zakupie 2 szt.; limit: 4 szt. na klienta",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Piernik brzozowski 300 g",
+        "normalized_name": "piernik",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "4.99",
+        "regular_price": "7.99",
+        "unit_price_normalized": "16.63",
+        "unit": "kg",
+        "conditions": "-37% przy zakupie 2 szt.",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Choceur Czekolada 200 g (różne rodzaje, m.in. Mleczna Deserowa, Rum Raisin & Nut)",
+        "normalized_name": "czekolada",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "8.99",
+        "regular_price": "11.99",
+        "unit_price_normalized": "44.95",
+        "unit": "kg",
+        "conditions": "-50% na co drugi produkt (11,99 + 5,99 przy zakupie 2 szt.); mieszaj dowolnie",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Pomidory malinowe klasa I 1 kg",
+        "normalized_name": "pomidor malinowy",
+        "category": "warzywa",
+        "promo_price": "11.99",
+        "regular_price": "19.99",
+        "unit_price_normalized": "11.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2026-11-30",
+        "valid_to": "2026-12-06"
+      },
+      {
+        "product_name": "Awokado Hass 1 szt.",
+        "normalized_name": "awokado hass",
+        "category": "owoce",
+        "promo_price": "3.99",
+        "regular_price": "6.99",
+        "unit_price_normalized": "3.99",
+        "unit": "szt",
+        "conditions": null,
+        "valid_from": "2026-11-30",
+        "valid_to": "2026-12-06"
+      },
+      {
+        "product_name": "Winogrono ciemne klasa I 1 kg",
+        "normalized_name": "winogrono ciemne",
+        "category": "owoce",
+        "promo_price": "7.99",
+        "regular_price": "9.99",
+        "unit_price_normalized": "7.99",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": "2026-11-30",
+        "valid_to": "2026-12-06"
+      }
+    ]
+  },
+  {
+    "page_number": 10,
+    "store_name": "aldi",
+    "is_non_grocery_page": true,
+    "offers": []
+  },
+  {
+    "page_number": 16,
+    "store_name": "aldi",
+    "is_non_grocery_page": false,
+    "offers": [
+      {
+        "product_name": "MILSANI Ser Maślany/Edamski/Tylżycki w plastrach 400 g",
+        "normalized_name": "ser żółty w plastrach",
+        "category": "nabial",
+        "promo_price": "7.99",
+        "regular_price": "11.99",
+        "unit_price_normalized": "29.98",
+        "unit": "kg",
+        "conditions": "-66% na co drugi produkt (11,99 + 3,99 przy zakupie 2 szt.), mieszaj dowolnie",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "MILSANI Ser Zamkowy typu ementalskiego 150 g",
+        "normalized_name": "ser żółty",
+        "category": "nabial",
+        "promo_price": "3.49",
+        "regular_price": "3.99",
+        "unit_price_normalized": "26.6",
+        "unit": "kg",
+        "conditions": "-25% na co drugi produkt (3,99 + 2,99 przy zakupie 2 szt.)",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "RYKI Ser Rycki Maasdam w plastrach 650 g",
+        "normalized_name": "ser żółty w plastrach",
+        "category": "nabial",
+        "promo_price": "19.99",
+        "regular_price": null,
+        "unit_price_normalized": "30.75",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "LAZUR Ser pleśniowy w kawałku 100 g (błękitny, złoty, zielony, srebrny, turkusowy, złocisty)",
+        "normalized_name": "ser pleśniowy",
+        "category": "nabial",
+        "promo_price": "4.04",
+        "regular_price": "5.59",
+        "unit_price_normalized": "55.9",
+        "unit": "kg",
+        "conditions": "-55% na co drugi produkt (5,59 + 2,49 przy zakupie 2 szt.)",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "PIĄTNICA Serek śmietankowy Twój Smak w plastrach 150 g (różne rodzaje: z pomidorem, papryką i chili, z ziołami)",
+        "normalized_name": "serek śmietankowy w plastrach",
+        "category": "nabial",
+        "promo_price": "4.24",
+        "regular_price": "5.69",
+        "unit_price_normalized": "37.93",
+        "unit": "kg",
+        "conditions": "-50% na co drugi produkt (5,69 + 2,79 przy zakupie 2 szt.)",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "PIĄTNICA Twaróg wiejski klinek półtłusty 250 g",
+        "normalized_name": "twaróg półtłusty",
+        "category": "nabial",
+        "promo_price": "3.99",
+        "regular_price": "5.79",
+        "unit_price_normalized": "23.16",
+        "unit": "kg",
+        "conditions": "-62% na co drugi produkt (5,79 + 2,19 przy zakupie 2 szt.)",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "PIĄTNICA Twarożek domowy grani naturalny 150 g",
+        "normalized_name": "twarożek ziarnisty",
+        "category": "nabial",
+        "promo_price": "1.99",
+        "regular_price": "2.99",
+        "unit_price_normalized": "13.27",
+        "unit": "kg",
+        "conditions": "-33% przy zakupie 3 szt.",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "PIĄTNICA Jogurt pitny Skyr 330 ml (jagoda, mango-marakuja, truskawka-kiwi, wanilia)",
+        "normalized_name": "jogurt pitny skyr",
+        "category": "nabial",
+        "promo_price": "4.12",
+        "regular_price": "5.49",
+        "unit_price_normalized": "16.64",
+        "unit": "l",
+        "conditions": "3+1 gratis",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "BAKOMA Jogurt kremowy z owocami i granolą 230 g (różne rodzaje)",
+        "normalized_name": "jogurt z granolą",
+        "category": "nabial",
+        "promo_price": "3.79",
+        "regular_price": "4.39",
+        "unit_price_normalized": "19.09",
+        "unit": "kg",
+        "conditions": "-27% na co drugi produkt (4,39 + 3,19 przy zakupie 2 szt.)",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "DANONE Fantasia pudding 2 x 115 g (Mars, Twix)",
+        "normalized_name": "deser mleczny pudding",
+        "category": "nabial",
+        "promo_price": "8.99",
+        "regular_price": null,
+        "unit_price_normalized": "39.09",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": null,
+        "valid_to": null
+      }
+    ]
+  },
+  {
+    "page_number": 25,
+    "store_name": "aldi",
+    "is_non_grocery_page": false,
+    "offers": [
+      {
+        "product_name": "Biscotto Pierniki norymberskie 200 g (różne rodzaje: lukrowane lub polane czekoladą deserową)",
+        "normalized_name": "pierniki norymberskie",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "5.99",
+        "regular_price": "8.99",
+        "unit_price_normalized": "44.95",
+        "unit": "kg",
+        "conditions": "2+1 gratis",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Biscotto Pierniki w czekoladzie nadziewane / Precle piernikowe 700 g",
+        "normalized_name": "pierniki w czekoladzie",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "17.99",
+        "regular_price": null,
+        "unit_price_normalized": "25.7",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Choceur Kuleczki czekoladowe Mleczne Myszki 130 g (Milk Creme, Milk & Hazelnut)",
+        "normalized_name": "kuleczki czekoladowe",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "9.99",
+        "regular_price": null,
+        "unit_price_normalized": "76.85",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Choceur Mleczne myszki 210 g (Caramel, Milk Chocolate)",
+        "normalized_name": "czekoladki mleczne",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "10.99",
+        "regular_price": "14.99",
+        "unit_price_normalized": "71.38",
+        "unit": "kg",
+        "conditions": "-53% na co drugi produkt (14,99 + 6,99 przy zakupie 2 szt.)",
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Moser Roth Kuleczki czekoladowe z nadzieniem 150 g (różne rodzaje: Hazelnut Crème, Milk Chocolate)",
+        "normalized_name": "kuleczki czekoladowe",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "13.99",
+        "regular_price": null,
+        "unit_price_normalized": "93.27",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Moser Roth Mieszanka belgijskich czekoladek 250 g",
+        "normalized_name": "czekoladki belgijskie",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "19.99",
+        "regular_price": null,
+        "unit_price_normalized": "79.96",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Zozole Żelki zimowy mix 400 g",
+        "normalized_name": "żelki",
+        "category": "slodycze_i_przekaski",
+        "promo_price": "6.99",
+        "regular_price": null,
+        "unit_price_normalized": "17.48",
+        "unit": "kg",
+        "conditions": null,
+        "valid_from": null,
+        "valid_to": null
+      },
+      {
+        "product_name": "Wszystkie słodycze Wintertraum & Seasons Best",
+        "normalized_name": "słodycze świąteczne",
+        "category": "slodycze_i_przekaski",
+        "promo_price": null,
+        "regular_price": null,
+        "unit_price_normalized": null,
+        "unit": "szt",
+        "conditions": "drugi tańszy produkt 40% taniej, mieszaj dowolnie",
+        "valid_from": null,
+        "valid_to": null
+      }
+    ]
+  }
+]

@@ -21,7 +21,8 @@ from src.db.repositories import (
     ReceiptRepository,
 )
 from src.domain.cadence import calculate_cadence, get_restock_candidates
-from src.domain.schemas import ShoppingAdviceOutput
+from src.domain.offer_utils import format_store_label
+from src.domain.schemas import ShoppingAdviceOutput, UserProfileOutput
 from src.services.embeddings import EmbeddingService
 
 ADVISOR_INSTRUCTIONS = """\
@@ -31,8 +32,9 @@ z narzędzi podpiętych do jego bazy danych (profilu, historii paragonów, lodó
 gazetek promocyjnych).
 
 JAK PRACUJESZ (OBOWIĄZKOWO UŻYWAJ NARZĘDZI):
-1. Zawsze zacznij od wywołania `get_user_profile`, żeby poznać preferowane sklepy, omijane \
-sklepy i twarde zasady użytkownika.
+1. Profil użytkownika: jeśli profil jest już podany w treści wiadomości wejściowej (sekcja \
+`PROFIL UŻYTKOWNIKA`), NIE wywołuj `get_user_profile` — korzystaj bezpośrednio z tych danych. \
+Wywołaj `get_user_profile` tylko wtedy, gdy profil nie został wcześniej podany.
 2. Jeśli użytkownik podał konkretne produkty (np. „czekolada i łosoś”), wywołaj \
 `search_active_promotions` dla KAŻDEGO z tych produktów osobno (zwięzła polska nazwa, np. \
 `"czekolada"`, `"łosoś"`), a dla kluczowych produktów sprawdź też `get_price_benchmark` \
@@ -52,6 +54,17 @@ w polu `avoided_store_note` (np. „W Biedronce jest taniej, ale wiem, że jej u
 tylko na wypadek, gdyby okazja Cię przekonała”).
 - **Twarde wykluczenia w `custom_rules`:** jeśli w zasadach jest wyraźny brak dostępu \
 (np. „nie mam Dino w okolicy”), NIGDY nie polecaj tego sklepu.
+- **Formaty sklepów (`store_format`):** sieci takie jak Stokrotka (`express`, `market`, \
+`supermarket`) czy Auchan (`supermarket`, `hipermarket`) to FIZYCZNIE RÓŻNE sklepy z osobnymi \
+promocjami!
+  * ZAWSZE przepisuj `store_format` z wyniku narzędzia do `MatchedDeal.store_format` (np. \
+`"express"`, `"market"`, albo `""` dla promocji ogólnosieciowej) i podawaj pełną nazwę formatu \
+w `summary_text` (np. „Stokrotka Express”).
+  * Jeśli w `custom_rules` jest ustawiony format (np. `Format sklepu stokrotka: express`), \
+polecaj WYŁĄCZNIE oferty z tego formatu oraz ogólnosieciowe (`store_format == ""`) — NIE polecaj \
+innych formatów tej sieci (chyba że w profilu jest `wszystkie`).
+  * Jeśli w `avoided_stores` jest nazwa całej sieci (np. `stokrotka`), traktuj jako omijane \
+wszystkie jej formaty.
 - **Warunki promocji:** przy każdej okazji ZAWSZE podawaj jawnie warunek z pola `conditions` \
 (np. „przy zakupie 2 szt.”, „-50% na co drugi produkt”, „z aplikacją Lidl Plus”, „2+1 za grosz”). \
 Nie zakładaj po cichu, że użytkownik kupi wielopak.
@@ -165,6 +178,8 @@ async def search_active_promotions(
     return [
         {
             "store": offer.store_name,
+            "store_format": offer.store_format,
+            "store_display": format_store_label(offer.store_name, offer.store_format),
             "product_name": offer.product_name,
             "normalized_name": offer.normalized_name,
             "category": offer.category,
@@ -225,6 +240,7 @@ async def get_price_benchmark(
         {
             "normalized_name": h.normalized_name,
             "store": h.store_name,
+            "store_format": h.store_format,
             "source_type": h.source_type,
             "unit": h.unit,
             "min_price_pln": str(h.min_price),
@@ -238,14 +254,34 @@ async def get_price_benchmark(
     ]
 
 
+def format_preloaded_profile_context(profile: UserProfileOutput) -> str:
+    """Format a user's profile concisely for direct prompt injection (saves 1 LLM tool round)."""
+    pref = ", ".join(profile.preferred_stores) if profile.preferred_stores else "brak"
+    avoid = ", ".join(profile.avoided_stores) if profile.avoided_stores else "brak"
+    rules = "; ".join(profile.custom_rules) if profile.custom_rules else "brak"
+    summary = profile.profile_markdown.strip() or "brak dodatkowego opisu"
+    return (
+        "PROFIL UŻYTKOWNIKA (już załadowany — NIE wywołuj get_user_profile):\n"
+        f"- Preferowane sklepy: {pref}\n"
+        f"- Unikane sklepy: {avoid}\n"
+        f"- Zasady: {rules}\n"
+        f"- Opis: {summary}"
+    )
+
+
 async def advise_shopping(
     user_question: str,
     *,
     deps: AdvisorDeps,
     model: ModelRef | None = None,
+    preloaded_profile: UserProfileOutput | None = None,
 ) -> AgentRunResult[ShoppingAdviceOutput]:
     """Run the Tool-Use Shopping Advisor agent on `MODEL_REASONING`."""
-    prompt = f"Dzisiejsza data: {deps.today.isoformat()}.\nPytanie użytkownika: {user_question}"
+    parts = [f"Dzisiejsza data: {deps.today.isoformat()}."]
+    if preloaded_profile is not None:
+        parts.append(format_preloaded_profile_context(preloaded_profile))
+    parts.append(f"Pytanie użytkownika: {user_question}")
+    prompt = "\n\n".join(parts)
     return await advisor_agent.run(
         prompt,
         deps=deps,

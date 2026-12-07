@@ -41,6 +41,7 @@ async def _run(args: argparse.Namespace) -> None:
                 dry_run=True,
                 include_non_grocery=args.include_non_grocery,
                 max_pages=args.max_pages,
+                max_total_pages=args.max_total_pages,
                 max_flyers_per_store=args.max_flyers_per_store,
                 dpi=args.dpi,
                 max_concurrency=args.concurrency,
@@ -53,6 +54,7 @@ async def _run(args: argparse.Namespace) -> None:
                     dry_run=args.dry_run,
                     include_non_grocery=args.include_non_grocery,
                     max_pages=args.max_pages,
+                    max_total_pages=args.max_total_pages,
                     max_flyers_per_store=args.max_flyers_per_store,
                     dpi=args.dpi,
                     max_concurrency=args.concurrency,
@@ -162,6 +164,12 @@ def main() -> None:
         help="Also process non-grocery thematic catalogs (toys, wine, home, etc.).",
     )
     parser.add_argument("--max-pages", type=int, default=None, help="Cap pages per flyer")
+    parser.add_argument(
+        "--max-total-pages",
+        type=int,
+        default=None,
+        help="Hard cap on total Vision pages across the entire sync run (cost guard)",
+    )
     parser.add_argument(
         "--max-flyers-per-store",
         type=int,

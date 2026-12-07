@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import get_settings
 from src.db.models import User
+from src.domain.offer_utils import MULTI_FORMAT_STORES
 from src.domain.schemas import ShoppingAdviceOutput
 from src.interfaces.telegram.formatters import (
     format_cadence_report,
@@ -28,6 +29,8 @@ from src.interfaces.telegram.formatters import (
     format_shopping_advice,
     format_shopping_advice_compact,
     format_stats,
+    format_store_format_prompt,
+    format_store_format_saved,
     format_store_freshness,
 )
 from src.interfaces.telegram.keyboards import (
@@ -35,10 +38,12 @@ from src.interfaces.telegram.keyboards import (
     NotificationPrefCallback,
     ProfileActionCallback,
     ReceiptReviewCallback,
+    StoreFormatCallback,
     advice_details_keyboard,
     notifications_keyboard,
     profile_keyboard,
     receipt_review_keyboard,
+    store_format_keyboard,
 )
 from src.services.advisor_service import AdvisorService
 from src.services.flyer_service import FlyerService
@@ -61,6 +66,26 @@ def _store_advice(user_id: uuid.UUID, advice: ShoppingAdviceOutput) -> str:
     token = uuid.uuid4().hex[:10]
     _ADVICE_CACHE[token] = (user_id, advice)
     return token
+
+
+async def _maybe_ask_store_formats(
+    message: Message,
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    advice: ShoppingAdviceOutput,
+) -> None:
+    """Prompt the user for their preferred format when a multi-format chain appears."""
+    mentioned = list(advice.recommended_stores) + [d.store_name for d in advice.matched_deals]
+    unconfigured = await ProfileService(session).find_unconfigured_multi_format_stores(
+        user_id, mentioned
+    )
+    for store in unconfigured[:1]:  # ask at most one store per turn to avoid clutter
+        formats = MULTI_FORMAT_STORES.get(store)
+        if formats:
+            await message.answer(
+                format_store_format_prompt(store),
+                reply_markup=store_format_keyboard(store, formats),
+            )
 
 
 def _format_ai_error(exc: Exception) -> str:
@@ -217,6 +242,7 @@ async def handle_gdzie_kupic(
     token = _store_advice(current_user.id, advice)
     keyboard = advice_details_keyboard(token, expanded=False) if advice.matched_deals else None
     await status_msg.edit_text(format_shopping_advice_compact(advice), reply_markup=keyboard)
+    await _maybe_ask_store_formats(message, session, current_user.id, advice)
 
 
 @router.message(Command("co_kupuje"))
@@ -307,6 +333,24 @@ async def handle_notification_pref_callback(
     await callback.answer(
         "🔔 Briefing włączony!" if enabled else "🔕 Briefing wyłączony."
     )
+
+
+@router.callback_query(StoreFormatCallback.filter())
+async def handle_store_format_callback(
+    callback: CallbackQuery,
+    callback_data: StoreFormatCallback,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    await ProfileService(session).set_store_format_preference(
+        current_user.id,
+        callback_data.store,
+        callback_data.fmt,
+    )
+    confirmation = format_store_format_saved(callback_data.store, callback_data.fmt)
+    if isinstance(callback.message, Message):
+        await callback.message.edit_text(confirmation, reply_markup=None)
+    await callback.answer("✅ Zapisano w Twoim profilu!")
 
 
 @router.callback_query(ReceiptReviewCallback.filter())
@@ -403,6 +447,7 @@ async def handle_plain_text(
                 advice_details_keyboard(token, expanded=False) if advice.matched_deals else None
             )
             await message.answer(format_shopping_advice_compact(advice), reply_markup=keyboard)
+            await _maybe_ask_store_formats(message, session, current_user.id, advice)
             return
 
         updated = await ProfileService(session).update_profile_from_chat(

@@ -222,6 +222,7 @@ class MatchedDeal(BaseModel):
     """Single promotional deal highlighted by the Advisor agent."""
 
     store_name: str
+    store_format: str = ""
     product_name: str
     promo_price: Decimal | None = None
     unit_price_text: str | None = None

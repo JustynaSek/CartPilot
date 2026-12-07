@@ -21,6 +21,19 @@ _SUBPAGE_RE = re.compile(
 _IGETFILE_RE = re.compile(r"/IGETFILE/[A-Za-z0-9+/=_-]+")
 
 
+def detect_stokrotka_format(slug: str) -> str:
+    """Detect Stokrotka store format (`express`, `supermarket`, `market`) or `''` (chain-wide)."""
+    lowered = slug.strip().lower()
+    # Check `supermarket` before `market` because `supermarket` contains `market`.
+    if re.search(r"(?:^|[-_])supermarket(?:$|[-_0-9])", lowered):
+        return "supermarket"
+    if re.search(r"(?:^|[-_])express(?:$|[-_0-9])", lowered):
+        return "express"
+    if re.search(r"(?:^|[-_])market(?:$|[-_0-9])", lowered):
+        return "market"
+    return ""
+
+
 class StokrotkaFetcher:
     """Discovers Stokrotka flyers from `/oferta/gazetki-promocyjne/` and resolves PDF endpoints."""
 
@@ -57,6 +70,7 @@ class StokrotkaFetcher:
             discovered.append(
                 DiscoveredFlyer(
                     store_name=self.store_name,
+                    store_format=detect_stokrotka_format(slug),
                     # Use stable subpage URL as source_key because /IGETFILE tokens may rotate.
                     source_key=sub_url,
                     title=title,

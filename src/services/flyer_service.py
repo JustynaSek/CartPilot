@@ -132,6 +132,7 @@ class FlyerService:
                 PriceObservation(
                     normalized_name=offer.normalized_name,
                     store_name=offer.store_name,
+                    store_format=offer.store_format,
                     source_type="flyer",
                     unit=eff_unit,
                     price=eff_price,
@@ -155,6 +156,7 @@ class FlyerService:
         *,
         pdf_bytes: bytes,
         store_name: str,
+        store_format: str = "",
         user_id: uuid.UUID | None = None,
         trigger_type: str = "cli_flyer",
         reference_date: date | None = None,
@@ -173,6 +175,7 @@ class FlyerService:
         provider = PdfFlyerVisionProvider(
             pdf_bytes=pdf_bytes,
             store_name=store_name,
+            store_format=store_format,
             reference_date=reference_date,
             default_valid_from=default_valid_from,
             default_valid_to=default_valid_to,
@@ -191,6 +194,7 @@ class FlyerService:
         *,
         pages: Sequence[tuple[int, bytes]],
         store_name: str,
+        store_format: str = "",
         user_id: uuid.UUID | None = None,
         trigger_type: str = "auto_flyer",
         reference_date: date | None = None,
@@ -207,6 +211,7 @@ class FlyerService:
         provider = ImagePagesFlyerVisionProvider(
             pages=pages,
             store_name=store_name,
+            store_format=store_format,
             reference_date=reference_date,
             default_valid_from=default_valid_from,
             default_valid_to=default_valid_to,
