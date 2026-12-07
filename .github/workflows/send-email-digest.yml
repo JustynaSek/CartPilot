@@ -1,0 +1,73 @@
+name: Send Email Digest (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      telegram_id:
+        description: "Optional Telegram ID to send only to one user (leave empty for all opted-in users)"
+        required: false
+        default: ""
+      stores:
+        description: "Optional comma-separated store names to mention in the email subject (e.g. lidl,biedronka)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Dry run only (0 PLN Gemini cost, sends no emails — lists opted-in recipients)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: send-email-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 & install dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --no-dev
+
+      - name: Run Alembic database migrations
+        env:
+          CARTPILOT_DATABASE_URL: ${{ secrets.CARTPILOT_DATABASE_URL }}
+        run: uv run alembic upgrade head
+
+      - name: Send personalized email digest
+        env:
+          CARTPILOT_DATABASE_URL: ${{ secrets.CARTPILOT_DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EMAIL_PROVIDER: ${{ vars.EMAIL_PROVIDER || 'auto' }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          MODEL_REASONING: ${{ vars.MODEL_REASONING || 'google:gemini-4-hydrogen' }}
+          MODEL_FALLBACK: ${{ vars.MODEL_FALLBACK || 'google:gemini-3.5-flash-lite' }}
+          MODEL_EMBEDDING: ${{ vars.MODEL_EMBEDDING || 'gemini-embedding-001' }}
+          EMBEDDINGS_ENABLED: "true"
+        run: |
+          ARGS=()
+          if [ -n "${{ inputs.telegram_id }}" ]; then
+            ARGS+=(--telegram-id "${{ inputs.telegram_id }}")
+          fi
+          if [ -n "${{ inputs.stores }}" ]; then
+            ARGS+=(--stores "${{ inputs.stores }}")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          uv run python -m src.services.email_digest_cli "${ARGS[@]}"

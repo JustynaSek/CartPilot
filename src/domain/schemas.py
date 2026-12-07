@@ -140,6 +140,7 @@ class UserProfileOutput(BaseModel):
     profile_markdown: str
     preferred_stores: list[str] = Field(default_factory=list)
     avoided_stores: list[str] = Field(default_factory=list)
+    staple_products: list[str] = Field(default_factory=list)
     custom_rules: list[str] = Field(default_factory=list)
 
 

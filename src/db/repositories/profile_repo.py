@@ -31,9 +31,21 @@ class ProfileRepository:
         profile.profile_markdown = output.profile_markdown
         profile.preferred_stores = list(output.preferred_stores)
         profile.avoided_stores = list(output.avoided_stores)
+        profile.staple_products = list(output.staple_products)
         profile.custom_rules = list(output.custom_rules)
         if reset_counter:
             profile.receipts_since_last_update = 0
+        await self._session.flush()
+        return profile
+
+    async def set_staple_products(
+        self,
+        user_id: uuid.UUID,
+        staple_products: list[str],
+    ) -> UserProfile:
+        """Deterministically replace a user's staple products list."""
+        profile = await self.get_or_create(user_id)
+        profile.staple_products = list(staple_products)
         await self._session.flush()
         return profile
 

@@ -1,7 +1,7 @@
 """Application settings loaded from environment variables / `.env` (Pydantic Settings v2)."""
 
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator
@@ -72,6 +72,15 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 768
     embeddings_enabled: bool = True
 
+    # --- Email delivery (SMTP Gmail App Password or Resend API) ---
+    email_provider: Literal["auto", "smtp", "resend"] = "auto"
+    email_from: str | None = None
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    resend_api_key: SecretStr | None = None
+
     # --- Misc ---
     log_level: str = "INFO"
 
@@ -84,11 +93,40 @@ class Settings(BaseSettings):
             return [value]
         return value
 
-    @field_validator("owner_telegram_id", mode="before")
+    @field_validator(
+        "owner_telegram_id",
+        "email_from",
+        "smtp_user",
+        "smtp_password",
+        "resend_api_key",
+        mode="before",
+    )
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("email_provider", mode="before")
+    @classmethod
+    def _default_email_provider(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            return cleaned or "auto"
+        return value
+
+    @field_validator("smtp_host", mode="before")
+    @classmethod
+    def _default_smtp_host(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return "smtp.gmail.com"
+        return value
+
+    @field_validator("smtp_port", mode="before")
+    @classmethod
+    def _default_smtp_port(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return 587
         return value
 
     @property

@@ -50,6 +50,16 @@ class UserRepository:
         stmt = select(User).where(User.is_active.is_(True)).order_by(User.created_at.asc())
         return list(await self._session.scalars(stmt))
 
+    async def set_email(self, user_id: uuid.UUID, email: str | None) -> User:
+        """Set or clear a user's email address (normalized to lowercase)."""
+        user = await self.get_by_id(user_id)
+        if user is None:
+            raise ValueError(f"User not found: {user_id}")
+        normalized = email.strip().lower()[:255] if email and email.strip() else None
+        user.email = normalized
+        await self._session.flush()
+        return user
+
     async def update_notification_prefs(
         self,
         user_id: uuid.UUID,
