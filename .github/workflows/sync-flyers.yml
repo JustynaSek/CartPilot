@@ -2,8 +2,8 @@ name: Sync Supermarket Flyers
 
 on:
   schedule:
-    # Mondays and Thursdays at 06:00 UTC (07:00 CET / 08:00 CEST) — right when new Polish flyers drop
-    - cron: "0 6 * * 1,4"
+    # Mondays and Thursdays at 05:23 UTC (06:23 CET / 07:23 CEST) — off-peak minute to avoid :00 GitHub cron delays
+    - cron: "23 5 * * 1,4"
   workflow_dispatch:
     inputs:
       stores:

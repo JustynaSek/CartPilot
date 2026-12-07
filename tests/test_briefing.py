@@ -49,6 +49,9 @@ def test_format_family_costs_shows_pln_and_totals() -> None:
     assert "~1.00 zł" in html
     assert "~<b>1.20 zł</b>" in html
     assert "52 wywołań" in html
+    assert "10k in / 2.0k out" in html
+    assert "80k in / 15k out" in html
+    assert "90k in / 17k out" in html
 
 
 def test_notifications_formatter_and_keyboard() -> None:

@@ -331,13 +331,24 @@ def format_proactive_briefing(
     )
 
 
+def _format_tokens(count: int) -> str:
+    """Format token count compactly for mobile Telegram (e.g. 850, 2.0k, 142k, 1.25M)."""
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.2f}M"
+    if count >= 10_000:
+        return f"{round(count / 1_000)}k"
+    if count >= 1_000:
+        return f"{count / 1_000:.1f}k"
+    return str(count)
+
+
 def format_family_costs(
     rows: Sequence[UserCostRow],
     *,
     days: int = 30,
     usd_to_pln: Decimal = Decimal("4.00"),
 ) -> str:
-    """Format owner-only `/koszty` API spend breakdown per user and background jobs."""
+    """Format owner-only `/koszty` API spend and token breakdown per user and background jobs."""
     lines = [f"💸 <b>Koszty AI (ostatnie {days} dni)</b>", ""]
     if not rows:
         lines.append("Brak zarejestrowanych wywołań AI w tym okresie.")
@@ -345,13 +356,21 @@ def format_family_costs(
 
     total_usd = Decimal("0")
     total_calls = 0
+    total_tokens_in = 0
+    total_tokens_out = 0
     for row in rows:
         total_usd += row.cost_usd
         total_calls += row.calls
+        total_tokens_in += row.tokens_in
+        total_tokens_out += row.tokens_out
         pln = row.cost_usd * usd_to_pln
         lines.append(
             f"• <b>{escape(row.label)}</b> — <b>~{pln:.2f} zł</b> "
             f"(<code>${row.cost_usd:.4f}</code>, {row.calls} wywołań)"
+        )
+        lines.append(
+            f"   ↳ tokeny: <code>{_format_tokens(row.tokens_in)} in / "
+            f"{_format_tokens(row.tokens_out)} out</code>"
         )
 
     total_pln = total_usd * usd_to_pln
@@ -360,6 +379,8 @@ def format_family_costs(
             "",
             f"📊 <b>Razem:</b> ~<b>{total_pln:.2f} zł</b> "
             f"(<code>${total_usd:.4f}</code>, {total_calls} wywołań)",
+            f"🔢 <b>Tokeny razem:</b> <code>{_format_tokens(total_tokens_in)} in / "
+            f"{_format_tokens(total_tokens_out)} out</code>",
             "<i>Przelicznik orientacyjny: 1 USD ≈ 4,00 PLN.</i>",
         ]
     )
