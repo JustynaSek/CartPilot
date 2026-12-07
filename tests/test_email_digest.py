@@ -64,22 +64,22 @@ def test_email_provider_factory_and_github_empty_env_coercion() -> None:
 
     smtp_settings = Settings(
         email_provider="auto",
-        smtp_user="cartpilot@gmail.com",
-        smtp_password=SecretStr("abcd efgh ijkl mnop"),
+        smtp_user="sender@example.test",
+        smtp_password=SecretStr("dummy-smtp-credential"),
     )
     assert isinstance(create_email_provider(smtp_settings), SmtpEmailProvider)
 
     resend_settings = Settings(
         email_provider="auto",
-        resend_api_key=SecretStr("re_test_123"),
+        resend_api_key=SecretStr("dummy-resend-token"),
     )
     assert isinstance(create_email_provider(resend_settings), ResendEmailProvider)
 
     forced_resend = Settings(
         email_provider="resend",
-        smtp_user="cartpilot@gmail.com",
-        smtp_password=SecretStr("secret"),
-        resend_api_key=SecretStr("re_test_123"),
+        smtp_user="sender@example.test",
+        smtp_password=SecretStr("dummy-smtp-credential"),
+        resend_api_key=SecretStr("dummy-resend-token"),
     )
     assert isinstance(create_email_provider(forced_resend), ResendEmailProvider)
 
@@ -94,8 +94,8 @@ async def test_resend_provider_sends_expected_http_payload() -> None:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         provider = ResendEmailProvider(
-            api_key="re_secret_key",
-            from_address="CartPilot <hello@cartpilot.pl>",
+            api_key="dummy-resend-token",
+            from_address="CartPilot <hello@example.test>",
             http_client=client,
         )
         await provider.send(
@@ -109,9 +109,9 @@ async def test_resend_provider_sends_expected_http_payload() -> None:
 
     assert len(captured) == 1
     req = captured[0]
-    assert req.headers["authorization"] == "Bearer re_secret_key"
+    assert req.headers["authorization"] == "Bearer dummy-resend-token"
     body = json.loads(req.content)
-    assert body["from"] == "CartPilot <hello@cartpilot.pl>"
+    assert body["from"] == "CartPilot <hello@example.test>"
     assert body["to"] == ["user@example.com"]
     assert body["subject"] == "Nowe gazetki"
     assert body["html"] == "<p>Cześć!</p>"
@@ -119,22 +119,22 @@ async def test_resend_provider_sends_expected_http_payload() -> None:
 
 def test_smtp_provider_builds_utf8_multipart_mime() -> None:
     provider = SmtpEmailProvider(
-        host="smtp.gmail.com",
+        host="smtp.example.test",
         port=587,
-        username="bot@gmail.com",
-        password="app-password",
-        from_address="CartPilot <bot@gmail.com>",
+        username="sender@example.test",
+        password="dummy-smtp-credential",
+        from_address="CartPilot <sender@example.test>",
     )
     mime = provider._build_mime(
         OutgoingEmail(
-            to="odbiorca@gmail.com",
+            to="recipient@example.test",
             subject="🛒 Nowe gazetki: Lidl",
             html_body="<h1>Masło 4,99 zł</h1>",
             text_body="Masło 4,99 zł",
         )
     )
-    assert mime["From"] == "CartPilot <bot@gmail.com>"
-    assert mime["To"] == "odbiorca@gmail.com"
+    assert mime["From"] == "CartPilot <sender@example.test>"
+    assert mime["To"] == "recipient@example.test"
     assert "Lidl" in str(mime["Subject"])
     assert mime.is_multipart()
 
