@@ -8,6 +8,7 @@ dependencies = [
     "aiogram>=3.34.0",
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "fastapi>=0.165.2",
     "pgvector>=0.5.1",
     "pillow>=13.0.0",
     "pydantic>=2",
@@ -15,6 +16,7 @@ dependencies = [
     "pydantic-settings>=2.7",
     "pypdfium2>=5.15.2",
     "sqlalchemy[asyncio]>=2.0",
+    "uvicorn[standard]>=0.55.0",
 ]
 
 [dependency-groups]

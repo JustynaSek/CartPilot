@@ -21,6 +21,40 @@ class UserRepository:
         stmt = select(User).where(User.telegram_id == telegram_id)
         return await self._session.scalar(stmt)
 
+    async def get_by_email(self, email: str) -> User | None:
+        normalized = email.strip().lower()
+        if not normalized:
+            return None
+        stmt = select(User).where(User.email == normalized)
+        return await self._session.scalar(stmt)
+
+    async def get_or_create_by_email(
+        self,
+        email: str,
+        *,
+        display_name: str | None = None,
+        is_active: bool = True,
+    ) -> tuple[User, bool]:
+        """Return `(user, created)` for an email-authenticated web user."""
+        normalized = email.strip().lower()[:255]
+        existing = await self.get_by_email(normalized)
+        if existing is not None:
+            if is_active and not existing.is_active:
+                existing.is_active = True
+                await self._session.flush()
+            return existing, False
+
+        fallback_name = (display_name or normalized.split("@", 1)[0]).strip()[:120] or "Użytkownik"
+        user = User(
+            telegram_id=None,
+            email=normalized,
+            display_name=fallback_name,
+            is_active=is_active,
+        )
+        self._session.add(user)
+        await self._session.flush()
+        return user, True
+
     async def get_or_create(
         self,
         telegram_id: int,

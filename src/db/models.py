@@ -76,7 +76,7 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
     display_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(server_default=text("false"))
@@ -337,3 +337,21 @@ Index(
     PriceBenchmark.normalized_name,
     PriceBenchmark.store_name,
 )
+
+
+# ---------------------------------------------------------------------------
+# 10. Web authentication one-time magic codes (SHA-256 hashed)
+# ---------------------------------------------------------------------------
+class AuthCode(Base):
+    __tablename__ = "auth_codes"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    email: Mapped[str] = mapped_column(String(255))
+    code_hash: Mapped[str] = mapped_column(CHAR(64))
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    expires_at: Mapped[datetime]
+    consumed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = _created_at()
+
+
+Index("idx_auth_codes_email_created", AuthCode.email, AuthCode.created_at.desc())
