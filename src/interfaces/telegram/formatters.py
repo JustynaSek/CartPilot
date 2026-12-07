@@ -169,6 +169,12 @@ def format_profile(profile: UserProfileOutput, *, header: str = "👤 Twój prof
     lines.append(f"\n✅ <b>Preferowane sklepy:</b> {pref}")
     lines.append(f"⛔ <b>Omijane sklepy:</b> {avoid}")
 
+    if profile.staple_products:
+        staples = ", ".join(escape(item) for item in profile.staple_products)
+        lines.append(f"🧺 <b>Stałe produkty:</b> {staples}")
+    else:
+        lines.append("🧺 <b>Stałe produkty:</b> <i>brak (dodaj przez /stale)</i>")
+
     if profile.custom_rules:
         rules = "\n".join(f"• {escape(r)}" for r in profile.custom_rules)
         lines.append(f"\n📌 <b>Twoje zasady:</b>\n{rules}")
@@ -302,15 +308,67 @@ def format_store_freshness(freshness: Sequence[StoreFreshness]) -> str:
     return "\n".join(lines)
 
 
-def format_notifications_settings(*, enabled: bool) -> str:
-    """Format `/powiadomienia` status screen for proactive shopping briefings."""
-    status = "🔔 <b>Włączone</b>" if enabled else "🔕 <b>Wyłączone</b>"
+def format_notifications_settings(
+    *,
+    enabled: bool,
+    email: str | None = None,
+    email_digest_enabled: bool = False,
+) -> str:
+    """Format `/powiadomienia` status screen for Telegram briefings and post-flyer emails."""
+    tg_status = "🔔 <b>Włączone</b>" if enabled else "🔕 <b>Wyłączone</b>"
+    if email:
+        mail_status = (
+            f"📧 <b>Włączone</b> (<code>{escape(email)}</code>)"
+            if email_digest_enabled
+            else f"📭 <b>Wyłączone</b> (<code>{escape(email)}</code>)"
+        )
+    else:
+        mail_status = "📭 <b>Brak adresu</b> — ustaw przez <code>/email twoj@adres.pl</code>"
+
     return (
-        "⚙️ <b>Proaktywne powiadomienia zakupowe</b>\n\n"
-        f"Status: {status}\n\n"
-        "Gdy są włączone, CartPilot w piątki rano sprawdza, co kończy się w Twoim domu "
-        "(na podstawie paragonów i lodówki) i wysyła krótką podpowiedź <b>tylko wtedy</b>, "
-        "gdy znajdzie na te produkty dobre promocje w aktualnych gazetkach."
+        "⚙️ <b>Powiadomienia zakupowe</b>\n\n"
+        f"• Piątkowy briefing (Telegram): {tg_status}\n"
+        f"• Mail po nowych gazetkach: {mail_status}\n\n"
+        "Gdy mail jest włączony, po pojawieniu się nowych gazetek dostaniesz krótkie "
+        "podsumowanie, dokąd i po co opłaca się pojechać (na bazie Twoich stałych "
+        "produktów z <code>/stale</code>, profilu i paragonów)."
+    )
+
+
+def format_email_settings(email: str | None, *, enabled: bool) -> str:
+    """Format `/email` status and usage instructions."""
+    if not email:
+        return (
+            "📧 <b>Powiadomienia e-mail po nowych gazetkach</b>\n\n"
+            "Nie masz jeszcze zapisanego adresu e-mail.\n"
+            "Ustaw go komendą:\n"
+            "<code>/email twoj.adres@gmail.com</code>"
+        )
+    status = "✅ włączone" if enabled else "🔕 wyłączone (włącz w /powiadomienia)"
+    return (
+        "📧 <b>Twój adres e-mail:</b> "
+        f"<code>{escape(email)}</code>\n"
+        f"Status maili po nowych gazetkach: <b>{status}</b>\n\n"
+        "Aby zmienić adres, wpisz np. <code>/email nowy@adres.pl</code>."
+    )
+
+
+def format_staples_list(items: Sequence[str], *, saved: bool = False) -> str:
+    """Format `/stale` current list or confirmation after saving."""
+    if not items:
+        prefix = "✅ Wyczyszczono listę stałych produktów.\n\n" if saved else ""
+        return (
+            f"{prefix}🧺 <b>Twoje stałe produkty</b> — lista jest pusta.\n\n"
+            "Wpisz po przecinku rzeczy, które kupujesz regularnie, np.:\n"
+            "<code>/stale masło, mleko bez laktozy, kawa ziarnista, filet z kurczaka</code>\n\n"
+            "Dzięki temu CartPilot wyśle trafnego maila po nowych gazetkach nawet bez paragonów!"
+        )
+    header = "✅ <b>Zapisano stałe produkty</b>" if saved else "🧺 <b>Twoje stałe produkty</b>"
+    bullets = "\n".join(f"• {escape(item)}" for item in items)
+    return (
+        f"{header} ({len(items)}):\n\n{bullets}\n\n"
+        "<i>Aby podmienić listę, wyślij ponownie <code>/stale ...</code> "
+        "(lub <code>/stale wyczysc</code>).</i>"
     )
 
 

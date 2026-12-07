@@ -25,6 +25,10 @@ class NotificationPrefCallback(CallbackData, prefix="notif"):
     action: Literal["enable", "disable"]
 
 
+class EmailDigestPrefCallback(CallbackData, prefix="emnot"):
+    action: Literal["enable", "disable"]
+
+
 class StoreFormatCallback(CallbackData, prefix="sfmt"):
     store: str
     fmt: str
@@ -78,19 +82,38 @@ def advice_details_keyboard(token: str, *, expanded: bool = False) -> InlineKeyb
     return InlineKeyboardMarkup(inline_keyboard=[[btn]])
 
 
-def notifications_keyboard(*, enabled: bool) -> InlineKeyboardMarkup:
-    """Toggle button for proactive shopping briefings under `/powiadomienia`."""
+def notifications_keyboard(
+    *,
+    enabled: bool,
+    email_digest_enabled: bool | None = None,
+) -> InlineKeyboardMarkup:
+    """Toggle buttons for Friday Telegram briefing and post-flyer email digests."""
     if enabled:
-        btn = InlineKeyboardButton(
+        briefing_btn = InlineKeyboardButton(
             text="🔕 Wyłącz piątkowy briefing",
             callback_data=NotificationPrefCallback(action="disable").pack(),
         )
     else:
-        btn = InlineKeyboardButton(
+        briefing_btn = InlineKeyboardButton(
             text="🔔 Włącz piątkowy briefing",
             callback_data=NotificationPrefCallback(action="enable").pack(),
         )
-    return InlineKeyboardMarkup(inline_keyboard=[[btn]])
+
+    rows: list[list[InlineKeyboardButton]] = [[briefing_btn]]
+    if email_digest_enabled is not None:
+        if email_digest_enabled:
+            email_btn = InlineKeyboardButton(
+                text="📭 Wyłącz maila po gazetkach",
+                callback_data=EmailDigestPrefCallback(action="disable").pack(),
+            )
+        else:
+            email_btn = InlineKeyboardButton(
+                text="📧 Włącz maila po gazetkach",
+                callback_data=EmailDigestPrefCallback(action="enable").pack(),
+            )
+        rows.append([email_btn])
+
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def store_format_keyboard(

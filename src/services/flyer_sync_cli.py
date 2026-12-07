@@ -18,6 +18,7 @@ import os
 from src.core.config import get_settings
 from src.core.database import SessionFactory, dispose_engine
 from src.providers.fetchers import FETCHERS
+from src.services.email_digest_service import EmailDigestService
 from src.services.flyer_alerts import build_freshness_alert_html, send_telegram_alert
 from src.services.flyer_service import FlyerService
 from src.services.flyer_sync_service import FlyerSyncService
@@ -97,6 +98,25 @@ async def _run(args: argparse.Namespace) -> None:
                             "\nStale/error alert detected, but OWNER_TELEGRAM_ID or "
                             "TELEGRAM_BOT_TOKEN is not configured — skipping Telegram alert."
                         )
+                if args.send_email_digest and not args.dry_run:
+                    new_stores = sorted(
+                        {item.store_name for item in report.items if item.status == "ingested"}
+                    )
+                    if new_stores:
+                        digest_report = await EmailDigestService(
+                            session, settings=settings
+                        ).send_new_flyers_digest(new_stores=new_stores)
+                        print(
+                            "\nPost-flyer email digest: "
+                            f"new_stores={','.join(new_stores)}, "
+                            f"sent={digest_report.total_sent}, "
+                            f"evaluated={len(digest_report.results)}"
+                        )
+                        for res in digest_report.results:
+                            err = f" ({res.error_message})" if res.error_message else ""
+                            print(f"  [{res.status:20}] {res.display_name}{err}")
+                    else:
+                        print("\nPost-flyer email digest skipped: no new flyers ingested.")
     finally:
         if not (args.dry_run and args.no_db):
             await dispose_engine()
@@ -183,6 +203,11 @@ def main() -> None:
         "--notify-owner",
         action="store_true",
         help="Send a private Telegram alert to OWNER_TELEGRAM_ID if any store is stale or failed.",
+    )
+    parser.add_argument(
+        "--send-email-digest",
+        action="store_true",
+        help="Send personalized HTML email digests to opted-in users when new flyers arrived.",
     )
     args = parser.parse_args()
     asyncio.run(_run(args))

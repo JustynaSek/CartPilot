@@ -21,6 +21,7 @@ from src.domain.offer_utils import MULTI_FORMAT_STORES
 from src.domain.schemas import ShoppingAdviceOutput
 from src.interfaces.telegram.formatters import (
     format_cadence_report,
+    format_email_settings,
     format_family_costs,
     format_flyer_result,
     format_ingestion_outcome,
@@ -28,6 +29,7 @@ from src.interfaces.telegram.formatters import (
     format_profile,
     format_shopping_advice,
     format_shopping_advice_compact,
+    format_staples_list,
     format_stats,
     format_store_format_prompt,
     format_store_format_saved,
@@ -35,6 +37,7 @@ from src.interfaces.telegram.formatters import (
 )
 from src.interfaces.telegram.keyboards import (
     AdviceDetailsCallback,
+    EmailDigestPrefCallback,
     NotificationPrefCallback,
     ProfileActionCallback,
     ReceiptReviewCallback,
@@ -48,7 +51,7 @@ from src.interfaces.telegram.keyboards import (
 from src.services.advisor_service import AdvisorService
 from src.services.flyer_service import FlyerService
 from src.services.ingestion_service import IngestionService
-from src.services.profile_service import ProfileService
+from src.services.profile_service import ProfileService, parse_staple_products
 from src.services.telemetry import TRANSIENT_MODEL_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -117,10 +120,12 @@ async def handle_start(message: Message, session: AsyncSession) -> None:
             f"👋 Cześć, <b>{display_name}</b>! Konto CartPilot jest aktywne.\n\n"
             "Wyślij zdjęcie paragonu lub lodówki, albo użyj komend:\n"
             "• /gdzie_kupic — doradca zakupowy na bazie gazetek i Twojej historii\n"
+            "• /stale — lista stałych produktów do śledzenia w promocjach\n"
+            "• /email — mail z podsumowaniem po pojawieniu się nowych gazetek\n"
             "• /co_kupuje — co się kończy i najczęstsze zakupy\n"
             "• /profil — Twój profil zakupowy\n"
             "• /statystyki — wydatki z ostatnich 30 dni\n"
-            "• /powiadomienia — piątkowy briefing zakupowy\n\n"
+            "• /powiadomienia — briefing i powiadomienia e-mail\n\n"
             "Możesz też napisać zwykłą wiadomość, np. <i>„kończy mi się czekolada, gdzie dziś "
             "pojechać?”</i> albo <i>„unikam Biedronki”</i>."
         )
@@ -303,16 +308,79 @@ async def handle_koszty(
     await message.answer(format_family_costs(rows, days=30))
 
 
+@router.message(Command("email"))
+async def handle_email(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    raw = (message.text or "").removeprefix("/email").strip()
+    profile_service = ProfileService(session)
+    if not raw:
+        email, enabled = await profile_service.get_email_settings(current_user.id)
+        await message.answer(format_email_settings(email, enabled=enabled))
+        return
+
+    try:
+        saved_email, enabled = await profile_service.set_email_address(
+            current_user.id, raw, auto_enable=True
+        )
+    except ValueError as exc:
+        await message.answer(f"⚠️ {escape(str(exc))}")
+        return
+
+    await message.answer(
+        f"✅ Zapisano adres <code>{escape(saved_email)}</code> "
+        "i włączono maile po nowych gazetkach!\n\n"
+        "<i>Możesz też dodać swoje stałe zakupy komendą <code>/stale masło, kawa, mleko</code>, "
+        "żeby maile były maksymalnie trafne.</i>"
+        if enabled
+        else format_email_settings(saved_email, enabled=enabled)
+    )
+
+
+@router.message(Command("stale"))
+async def handle_stale(
+    message: Message,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    raw = (message.text or "").removeprefix("/stale").strip()
+    profile_service = ProfileService(session)
+    if not raw:
+        profile = await profile_service.get_profile(current_user.id)
+        await message.answer(format_staples_list(profile.staple_products, saved=False))
+        return
+
+    if raw.lower() in {"wyczysc", "wyczyść", "clear"}:
+        updated = await profile_service.set_staple_products(current_user.id, [])
+        await message.answer(format_staples_list(updated.staple_products, saved=True))
+        return
+
+    parsed = parse_staple_products(raw)
+    updated = await profile_service.set_staple_products(current_user.id, parsed)
+    await message.answer(format_staples_list(updated.staple_products, saved=True))
+
+
 @router.message(Command("powiadomienia"))
 async def handle_powiadomienia(
     message: Message,
     session: AsyncSession,
     current_user: User,
 ) -> None:
-    enabled = await ProfileService(session).is_briefing_enabled(current_user.id)
+    profile_service = ProfileService(session)
+    enabled = await profile_service.is_briefing_enabled(current_user.id)
+    email, email_enabled = await profile_service.get_email_settings(current_user.id)
     await message.answer(
-        format_notifications_settings(enabled=enabled),
-        reply_markup=notifications_keyboard(enabled=enabled),
+        format_notifications_settings(
+            enabled=enabled,
+            email=email,
+            email_digest_enabled=email_enabled,
+        ),
+        reply_markup=notifications_keyboard(
+            enabled=enabled,
+            email_digest_enabled=email_enabled if email else None,
+        ),
     )
 
 
@@ -323,15 +391,56 @@ async def handle_notification_pref_callback(
     session: AsyncSession,
     current_user: User,
 ) -> None:
+    profile_service = ProfileService(session)
     want_enabled = callback_data.action == "enable"
-    enabled = await ProfileService(session).set_briefing_enabled(current_user.id, want_enabled)
+    enabled = await profile_service.set_briefing_enabled(current_user.id, want_enabled)
+    email, email_enabled = await profile_service.get_email_settings(current_user.id)
     if isinstance(callback.message, Message):
         await callback.message.edit_text(
-            format_notifications_settings(enabled=enabled),
-            reply_markup=notifications_keyboard(enabled=enabled),
+            format_notifications_settings(
+                enabled=enabled,
+                email=email,
+                email_digest_enabled=email_enabled,
+            ),
+            reply_markup=notifications_keyboard(
+                enabled=enabled,
+                email_digest_enabled=email_enabled if email else None,
+            ),
         )
     await callback.answer(
         "🔔 Briefing włączony!" if enabled else "🔕 Briefing wyłączony."
+    )
+
+
+@router.callback_query(EmailDigestPrefCallback.filter())
+async def handle_email_digest_pref_callback(
+    callback: CallbackQuery,
+    callback_data: EmailDigestPrefCallback,
+    session: AsyncSession,
+    current_user: User,
+) -> None:
+    profile_service = ProfileService(session)
+    email, _ = await profile_service.get_email_settings(current_user.id)
+    if not email:
+        await callback.answer("Najpierw ustaw adres przez /email", show_alert=True)
+        return
+    want_enabled = callback_data.action == "enable"
+    email_enabled = await profile_service.set_email_digest_enabled(current_user.id, want_enabled)
+    briefing_enabled = await profile_service.is_briefing_enabled(current_user.id)
+    if isinstance(callback.message, Message):
+        await callback.message.edit_text(
+            format_notifications_settings(
+                enabled=briefing_enabled,
+                email=email,
+                email_digest_enabled=email_enabled,
+            ),
+            reply_markup=notifications_keyboard(
+                enabled=briefing_enabled,
+                email_digest_enabled=email_enabled,
+            ),
+        )
+    await callback.answer(
+        "📧 Maile po gazetkach włączone!" if email_enabled else "📭 Maile po gazetkach wyłączone."
     )
 
 

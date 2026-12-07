@@ -3,6 +3,7 @@
 Keeps all SQL repository calls and AI agent invocations out of `src/interfaces/`.
 """
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -34,6 +35,35 @@ from src.domain.schemas import CadenceItem, UserProfileOutput
 from src.services.telemetry import run_tracked_agent
 
 AUTO_PROFILE_REFRESH_EVERY = 5
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_STAPLE_PRODUCTS = 40
+
+
+def parse_staple_products(raw_text: str) -> list[str]:
+    """Parse a comma/semicolon/newline-separated list of staple products (deduplicated)."""
+    parts = re.split(r"[,;\n]+", raw_text)
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for part in parts:
+        item = " ".join(part.strip().split())
+        if not item:
+            continue
+        key = item.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(item[:80])
+        if len(cleaned) >= MAX_STAPLE_PRODUCTS:
+            break
+    return cleaned
+
+
+def validate_email_address(raw_email: str) -> str:
+    """Validate and normalize an email address, raising `ValueError` if invalid."""
+    normalized = raw_email.strip().lower()
+    if not normalized or len(normalized) > 255 or not _EMAIL_RE.match(normalized):
+        raise ValueError("Podaj poprawny adres e-mail, np. jan.kowalski@gmail.com")
+    return normalized
 
 
 class CadenceReport(BaseModel):
@@ -123,6 +153,7 @@ class ProfileService:
             profile_markdown=profile.profile_markdown,
             preferred_stores=list(profile.preferred_stores),
             avoided_stores=list(profile.avoided_stores),
+            staple_products=list(profile.staple_products),
             custom_rules=[str(r) for r in profile.custom_rules],
         )
 
@@ -173,8 +204,11 @@ class ProfileService:
                 model=model,
             ),
         )
-        await self._profiles.save_profile(user_id, result.output, reset_counter=True)
-        return result.output
+        output = result.output
+        if not output.staple_products and current.staple_products:
+            output = output.model_copy(update={"staple_products": list(current.staple_products)})
+        await self._profiles.save_profile(user_id, output, reset_counter=True)
+        return output
 
     async def maybe_auto_refresh_profile(self, user_id: uuid.UUID) -> bool:
         """Refresh profile automatically every `AUTO_PROFILE_REFRESH_EVERY` confirmed receipts."""
@@ -295,6 +329,45 @@ class ProfileService:
         )
         return bool(merged.get("proactive_briefing", False))
 
+    async def get_email_settings(self, user_id: uuid.UUID) -> tuple[str | None, bool]:
+        """Return `(email, email_digest_enabled)` for `user_id`."""
+        user = await self._users.get_by_id(user_id)
+        if user is None:
+            return None, False
+        enabled = bool((user.notification_prefs or {}).get("email_digest", False))
+        return user.email, enabled
+
+    async def set_email_address(
+        self,
+        user_id: uuid.UUID,
+        raw_email: str,
+        *,
+        auto_enable: bool = True,
+    ) -> tuple[str, bool]:
+        """Validate and save user's email address; optionally enables post-flyer email digest."""
+        normalized = validate_email_address(raw_email)
+        await self._users.set_email(user_id, normalized)
+        if auto_enable:
+            merged = await self._users.update_notification_prefs(user_id, {"email_digest": True})
+            return normalized, bool(merged.get("email_digest", True))
+        _, enabled = await self.get_email_settings(user_id)
+        return normalized, enabled
+
+    async def set_email_digest_enabled(self, user_id: uuid.UUID, enabled: bool) -> bool:
+        """Enable or disable post-flyer email digests in `users.notification_prefs`."""
+        merged = await self._users.update_notification_prefs(user_id, {"email_digest": enabled})
+        return bool(merged.get("email_digest", False))
+
+    async def set_staple_products(
+        self,
+        user_id: uuid.UUID,
+        staple_products: list[str],
+    ) -> UserProfileOutput:
+        """Deterministically replace the user's staple products list."""
+        cleaned = parse_staple_products("\n".join(staple_products))
+        await self._profiles.set_staple_products(user_id, cleaned)
+        return await self.get_profile(user_id)
+
     async def get_family_cost_breakdown(
         self,
         *,
@@ -325,6 +398,7 @@ class ProfileService:
             profile_markdown=current.profile_markdown,
             preferred_stores=current.preferred_stores,
             avoided_stores=current.avoided_stores,
+            staple_products=current.staple_products,
             custom_rules=kept_rules,
         )
         await self._profiles.save_profile(user_id, updated, reset_counter=False)

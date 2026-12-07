@@ -19,12 +19,14 @@ ZASADY:
 (ulubione sklepy, typowe kategorie, częste produkty, preferencje dietetyczne / budżetowe).
 2. `preferred_stores` i `avoided_stores`: nazwy sieci w formacie `snake_case` bez polskich znaków \
 (np. `"lidl"`, `"aldi"`, `"biedronka"`, `"delikatesy_centrum"`).
-3. `custom_rules`: zwięzłe reguły użytkownika po polsku (np. `"ograniczamy słodycze"`, \
+3. `staple_products`: krótka lista stałych produktów, które użytkownik regularnie kupuje \
+(np. `"masło"`, `"mleko bez laktozy"`, `"kawa ziarnista"`).
+4. `custom_rules`: zwięzłe reguły użytkownika po polsku (np. `"ograniczamy słodycze"`, \
 `"kupujemy mleko bez laktozy"`).
-4. ZACHOWYWANIE REGUŁ UŻYTKOWNIKA:
+5. ZACHOWYWANIE REGUŁ UŻYTKOWNIKA:
    - Podczas okresowej syntezy z historii paragonów NIGDY nie usuwaj dotychczasowych \
-`preferred_stores`, `avoided_stores` ani `custom_rules` dodanych ręcznie przez użytkownika, \
-chyba że użytkownik wprost poprosił o ich zmianę.
+`preferred_stores`, `avoided_stores`, `staple_products` ani `custom_rules` dodanych ręcznie \
+przez użytkownika, chyba że użytkownik wprost poprosił o ich zmianę.
    - Podczas ręcznej korekty z wiadomości czatowej wprowadź dokładnie tę zmianę, o którą prosi \
 użytkownik, zachowując pozostałe dotychczasowe preferencje.
 """
