@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -38,18 +39,69 @@ def _mount_spa_frontend(app: FastAPI, dist_dir: Path) -> None:
         return FileResponse(index_file)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Create and configure the CartPilot FastAPI application."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    run_telegram_bot: bool = False,
+) -> FastAPI:
+    """Create and configure the CartPilot FastAPI application.
+
+    When `run_telegram_bot=True` and `TELEGRAM_BOT_TOKEN` is set, runs the aiogram
+    long-polling bot inside the same asyncio event loop (saves RAM on a single 512 MB VM).
+    """
     cfg = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if cfg.gemini_api_key is not None and "GEMINI_API_KEY" not in os.environ:
             os.environ["GEMINI_API_KEY"] = cfg.gemini_api_key.get_secret_value()
+
+        bot = None
+        dp = None
+        bot_task: asyncio.Task[None] | None = None
+
+        if run_telegram_bot and cfg.telegram_bot_token is not None:
+            from aiogram import Bot
+            from aiogram.client.default import DefaultBotProperties
+            from aiogram.enums import ParseMode
+
+            from src.interfaces.telegram.bot import create_dispatcher
+
+            bot = Bot(
+                token=cfg.telegram_bot_token.get_secret_value(),
+                default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+            )
+            dp = create_dispatcher()
+
+            async def _poll_telegram() -> None:
+                try:
+                    logger.info("Starting CartPilot Telegram bot alongside FastAPI...")
+                    await dp.start_polling(bot, handle_signals=False)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("Telegram bot polling stopped with an unexpected error.")
+
+            bot_task = asyncio.create_task(_poll_telegram(), name="cartpilot-telegram-bot")
+        elif run_telegram_bot:
+            logger.warning("TELEGRAM_BOT_TOKEN not set — running FastAPI Web UI without Telegram.")
+
         logger.info("CartPilot FastAPI app starting up...")
         try:
             yield
         finally:
+            if dp is not None and bot_task is not None:
+                logger.info("Stopping CartPilot Telegram bot...")
+                with suppress(RuntimeError):
+                    await dp.stop_polling()
+                try:
+                    await asyncio.wait_for(bot_task, timeout=10.0)
+                except (TimeoutError, asyncio.CancelledError):
+                    bot_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await bot_task
+            if bot is not None:
+                await bot.session.close()
             await dispose_engine()
             logger.info("CartPilot FastAPI app shut down cleanly.")
 

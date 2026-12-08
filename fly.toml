@@ -1,22 +1,37 @@
-# Fly.io configuration for CartPilot (24/7 Telegram long-polling worker + Neon PostgreSQL)
+# Fly.io configuration for CartPilot (Web UI + FastAPI + 24/7 Telegram bot + Neon PostgreSQL)
 # Deploy guide: see docs/DEPLOYMENT.md
 
-app = "cartpilot-bot"
-primary_region = "waw"
+app = 'cartpilot-bot'
+primary_region = 'ams'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
 [env]
-  LOG_LEVEL = "INFO"
-  MODEL_FAST = "google:gemini-3.5-flash"
-  MODEL_REASONING = "google:gemini-4-hydrogen"
-  MODEL_FLYER = "google:gemini-3.5-flash-lite"
-  MODEL_FALLBACK = "google:gemini-3.5-flash-lite"
-  MODEL_EMBEDDING = "gemini-embedding-001"
-  EMBEDDINGS_ENABLED = "true"
+  EMBEDDINGS_ENABLED = 'true'
+  FRONTEND_DIST_DIR = '/app/frontend_dist'
+  LOG_LEVEL = 'INFO'
+  MODEL_EMBEDDING = 'gemini-embedding-001'
+  MODEL_FALLBACK = 'google:gemini-3.5-flash-lite'
+  MODEL_FAST = 'google:gemini-3.5-flash'
+  MODEL_FLYER = 'google:gemini-3.5-flash-lite'
+  MODEL_REASONING = 'google:gemini-4-hydrogen'
+  PORT = '8000'
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = '20s'
+    interval = '30s'
+    method = 'GET'
+    path = '/health'
+    timeout = '5s'
 
 [[vm]]
-  memory = "512mb"
-  cpu_kind = "shared"
+  memory = '512mb'
   cpus = 1

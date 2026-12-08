@@ -176,9 +176,19 @@ def test_render_new_flyers_email_and_profile_formatters() -> None:
     assert "Lidl, Stokrotka" in email.subject
     assert "STOKROTKA EXPRESS" in email.html_body
     assert "WKRÓTCE" in email.html_body
-    assert "4.99 zł" in email.html_body
+    assert "4,99 zł" in email.html_body
     assert "masło, kawa ziarnista" in email.html_body
     assert "Pominęłam Biedronkę" in email.text_body
+
+    generic_email = render_new_flyers_email(
+        recipient_email="justyna@example.com",
+        display_name="Justyna",
+        advice=advice,
+        new_stores=[],
+        today=date(2026, 12, 7),
+    )
+    assert "Nowe gazetki promocyjne" in generic_email.subject
+    assert "Nowe gazetki: nowe gazetki" not in generic_email.html_body
 
     profile = UserProfileOutput(
         profile_markdown="Kupuje głównie w Lidlu.",

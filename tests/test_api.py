@@ -411,3 +411,22 @@ async def test_spa_static_fallback_serves_index_and_keeps_api_404(tmp_path: Path
 
         missing_api = await client.get("/api/does-not-exist")
         assert missing_api.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_production_runner_lifespan_starts_cleanly_without_telegram_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.interfaces.runner import build_production_app
+
+    monkeypatch.setenv("RUN_TELEGRAM_BOT", "true")
+    settings = Settings(telegram_bot_token=None)
+    monkeypatch.setattr("src.interfaces.runner.get_settings", lambda: settings)
+
+    app = build_production_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            resp = await client.get("/health")
+            assert resp.status_code == 200
+            assert resp.json() == {"status": "ok"}
