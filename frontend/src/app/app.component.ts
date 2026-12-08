@@ -14,12 +14,14 @@ import { AuthService } from './core/auth.service';
           <a routerLink="/advisor" class="logo">🛒 CartPilot</a>
           <nav class="desktop-nav">
             <a routerLink="/advisor" routerLinkActive="active">Gdzie kupić?</a>
+            <a routerLink="/shopping-list" routerLinkActive="active">Kończy się</a>
+            <a routerLink="/upload" routerLinkActive="active">Zdjęcie</a>
             <a routerLink="/flyers" routerLinkActive="active">Gazetki</a>
-            <a routerLink="/profile" routerLinkActive="active">Mój profil</a>
+            <a routerLink="/profile" routerLinkActive="active">Profil</a>
           </nav>
           <div class="user-actions">
             @if (auth.user(); as me) {
-              <span class="user-email">{{ me.email || me.display_name }}</span>
+              <span class="user-name">{{ me.display_name }}</span>
             }
             <button type="button" class="btn btn-ghost" (click)="auth.logout()">Wyloguj</button>
           </div>
@@ -35,7 +37,15 @@ import { AuthService } from './core/auth.service';
       <nav class="mobile-nav" aria-label="Nawigacja główna">
         <a routerLink="/advisor" routerLinkActive="active">
           <span>🧭</span>
-          <small>Gdzie kupić</small>
+          <small>Zakupy</small>
+        </a>
+        <a routerLink="/shopping-list" routerLinkActive="active">
+          <span>📝</span>
+          <small>Kończy się</small>
+        </a>
+        <a routerLink="/upload" routerLinkActive="active">
+          <span>📸</span>
+          <small>Zdjęcie</small>
         </a>
         <a routerLink="/flyers" routerLinkActive="active">
           <span>📰</span>
@@ -43,7 +53,7 @@ import { AuthService } from './core/auth.service';
         </a>
         <a routerLink="/profile" routerLinkActive="active">
           <span>⚙️</span>
-          <small>Mój profil</small>
+          <small>Profil</small>
         </a>
       </nav>
     }
@@ -64,25 +74,27 @@ import { AuthService } from './core/auth.service';
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
     .logo {
       font-weight: 800;
-      font-size: 1.1rem;
+      font-size: 1.08rem;
       color: var(--text);
       text-decoration: none;
+      white-space: nowrap;
     }
     .desktop-nav {
       display: none;
-      gap: 6px;
+      gap: 4px;
     }
     .desktop-nav a {
-      padding: 7px 12px;
+      padding: 7px 10px;
       border-radius: 8px;
       color: var(--text-muted);
       text-decoration: none;
       font-weight: 600;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
+      white-space: nowrap;
     }
     .desktop-nav a.active,
     .desktop-nav a:hover {
@@ -92,12 +104,16 @@ import { AuthService } from './core/auth.service';
     .user-actions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
-    .user-email {
+    .user-name {
       display: none;
       font-size: 0.85rem;
       color: var(--text-muted);
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .mobile-nav {
       position: fixed;
@@ -106,31 +122,32 @@ import { AuthService } from './core/auth.service';
       right: 0;
       z-index: 20;
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       background: #ffffff;
       border-top: 1px solid var(--border);
-      padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+      padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     }
     .mobile-nav a {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 2px;
-      padding: 6px 4px;
+      padding: 6px 2px;
       border-radius: 10px;
       color: var(--text-muted);
       text-decoration: none;
       font-weight: 600;
+      font-size: 0.72rem;
     }
     .mobile-nav a.active {
       color: var(--primary-hover);
       background: var(--primary-soft);
     }
-    @media (min-width: 640px) {
+    @media (min-width: 680px) {
       .desktop-nav {
         display: flex;
       }
-      .user-email {
+      .user-name {
         display: inline;
       }
       .mobile-nav {

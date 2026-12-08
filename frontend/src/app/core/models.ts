@@ -21,10 +21,12 @@ export interface CurrentUser {
 }
 
 export interface UserProfile {
+  display_name: string;
   profile_markdown: string;
   preferred_stores: string[];
   avoided_stores: string[];
   staple_products: string[];
+  shopping_list: string[];
   custom_rules: string[];
   email: string | null;
   email_digest_enabled: boolean;
@@ -33,12 +35,80 @@ export interface UserProfile {
 }
 
 export interface UpdateProfilePayload {
+  display_name?: string;
   preferred_stores?: string[];
   avoided_stores?: string[];
   staple_products?: string[];
+  shopping_list?: string[];
   custom_rules?: string[];
   profile_markdown?: string;
   email_digest_enabled?: boolean;
+}
+
+export interface ShoppingListResponse {
+  items: string[];
+  suggested_from_history: string[];
+  staple_products: string[];
+}
+
+export interface ReceiptItemDto {
+  raw_name: string;
+  normalized_name: string;
+  category: string;
+  quantity: string | number;
+  unit: string;
+  unit_price: string | number | null;
+  total_price: string | number;
+}
+
+export interface ReceiptExtractionDto {
+  store_name: string;
+  store_normalized: string;
+  purchased_at: string | null;
+  total_amount: string | number;
+  items: ReceiptItemDto[];
+}
+
+export interface ReceiptValidationDto {
+  is_valid: boolean;
+  computed_sum: string | number;
+  declared_total: string | number;
+  sum_diff: string | number;
+  reflection_feedback: string | null;
+}
+
+export interface PantryItemDto {
+  name: string;
+  category: string;
+  level: 'full' | 'low' | 'empty';
+}
+
+export interface PantryExtractionDto {
+  source_type: 'fridge' | 'pantry' | 'groceries';
+  items: PantryItemDto[];
+  summary_note: string;
+}
+
+export interface IngestionOutcome {
+  status:
+    | 'daily_limit_exceeded'
+    | 'unsupported'
+    | 'receipt_confirmed'
+    | 'receipt_pending_review'
+    | 'pantry_saved';
+  receipt_id: string | null;
+  receipt: ReceiptExtractionDto | null;
+  validation: ReceiptValidationDto | null;
+  reflection_used: boolean;
+  pantry_snapshot_id: string | null;
+  pantry: PantryExtractionDto | null;
+  daily_used: number;
+  daily_limit: number;
+}
+
+export interface ReceiptReviewResponse {
+  receipt_id: string;
+  status: 'confirmed' | 'rejected';
 }
 
 export interface MatchedDeal {

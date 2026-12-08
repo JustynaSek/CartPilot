@@ -77,6 +77,7 @@ class AdvisorService:
                 preferred_stores=list(profile_row.preferred_stores),
                 avoided_stores=list(profile_row.avoided_stores),
                 staple_products=list(profile_row.staple_products),
+                shopping_list=list(profile_row.shopping_list),
                 custom_rules=[str(r) for r in profile_row.custom_rules],
             )
 

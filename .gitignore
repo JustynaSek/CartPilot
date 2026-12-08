@@ -36,6 +36,7 @@ local_flyers/
 *.jpg
 *.jpeg
 *.png
+!frontend/public/*.png
 *.heic
 *.webp
 *.pdf

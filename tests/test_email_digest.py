@@ -171,12 +171,15 @@ def test_render_new_flyers_email_and_profile_formatters() -> None:
         advice=advice,
         new_stores=["lidl", "stokrotka"],
         staple_products=["masło", "kawa ziarnista"],
+        shopping_list=["kapsułki do zmywarki", "oliwa"],
         today=date(2026, 12, 7),
     )
     assert "Lidl, Stokrotka" in email.subject
     assert "STOKROTKA EXPRESS" in email.html_body
     assert "WKRÓTCE" in email.html_body
     assert "4,99 zł" in email.html_body
+    assert "kapsułki do zmywarki, oliwa" in email.html_body
+    assert "kapsułki do zmywarki, oliwa" in email.text_body
     assert "masło, kawa ziarnista" in email.html_body
     assert "Pominęłam Biedronkę" in email.text_body
 

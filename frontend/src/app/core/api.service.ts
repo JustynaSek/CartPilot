@@ -4,7 +4,10 @@ import { Observable } from 'rxjs';
 
 import {
   FlyersStatus,
+  IngestionOutcome,
+  ReceiptReviewResponse,
   ShoppingAdvice,
+  ShoppingListResponse,
   UpdateProfilePayload,
   UserProfile,
 } from './models';
@@ -19,6 +22,27 @@ export class CartPilotApiService {
 
   updateProfile(payload: UpdateProfilePayload): Observable<UserProfile> {
     return this.http.put<UserProfile>('/api/profile', payload);
+  }
+
+  getShoppingList(): Observable<ShoppingListResponse> {
+    return this.http.get<ShoppingListResponse>('/api/shopping-list');
+  }
+
+  updateShoppingList(items: string[]): Observable<ShoppingListResponse> {
+    return this.http.put<ShoppingListResponse>('/api/shopping-list', { items });
+  }
+
+  uploadPhoto(file: File): Observable<IngestionOutcome> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return this.http.post<IngestionOutcome>('/api/photos', formData);
+  }
+
+  reviewReceipt(
+    receiptId: string,
+    action: 'confirm' | 'reject',
+  ): Observable<ReceiptReviewResponse> {
+    return this.http.post<ReceiptReviewResponse>(`/api/receipts/${receiptId}/review`, { action });
   }
 
   askAdvisor(question: string): Observable<ShoppingAdvice> {

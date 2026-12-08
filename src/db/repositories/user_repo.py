@@ -94,6 +94,18 @@ class UserRepository:
         await self._session.flush()
         return user
 
+    async def set_display_name(self, user_id: uuid.UUID, display_name: str) -> User:
+        """Update a user's human-friendly display name (used in web header & emails)."""
+        user = await self.get_by_id(user_id)
+        if user is None:
+            raise ValueError(f"User not found: {user_id}")
+        cleaned = " ".join(display_name.strip().split())[:120]
+        if not cleaned:
+            raise ValueError("Imię nie może być puste.")
+        user.display_name = cleaned
+        await self._session.flush()
+        return user
+
     async def update_notification_prefs(
         self,
         user_id: uuid.UUID,
@@ -119,7 +131,7 @@ class UserRepository:
         day_start = reference_now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         stmt = select(func.count(AgentRun.id)).where(
             AgentRun.user_id == user_id,
-            AgentRun.trigger_type == "telegram_photo",
+            AgentRun.trigger_type.in_(("telegram_photo", "web_photo")),
             AgentRun.agent_name == "classifier",
             AgentRun.created_at >= day_start,
         )

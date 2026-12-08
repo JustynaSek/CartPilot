@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-ai-slim[anthropic,google]>=2.74.0",
     "pydantic-settings>=2.7",
     "pypdfium2>=5.15.2",
+    "python-multipart>=0.0.34",
     "sqlalchemy[asyncio]>=2.0",
     "uvicorn[standard]>=0.55.0",
 ]

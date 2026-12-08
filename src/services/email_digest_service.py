@@ -100,6 +100,7 @@ def render_new_flyers_email(
     advice: ShoppingAdviceOutput,
     new_stores: Sequence[str],
     staple_products: Sequence[str] = (),
+    shopping_list: Sequence[str] = (),
     today: date | None = None,
 ) -> OutgoingEmail:
     """Render a clean mobile-first HTML + plain-text digest email for new flyers."""
@@ -127,6 +128,8 @@ def render_new_flyers_email(
         "",
         advice.summary_text,
     ]
+    if shopping_list:
+        text_lines.extend(["", f"Pilnie kończy się w domu: {', '.join(shopping_list[:15])}"])
     if staple_products:
         text_lines.extend(["", f"Twoje stałe produkty: {', '.join(staple_products[:12])}"])
 
@@ -229,13 +232,23 @@ def render_new_flyers_email(
             "</ul></div>"
         )
 
+    urgent_banner = ""
+    if shopping_list:
+        urgent_text = escape(", ".join(shopping_list[:15]))
+        urgent_banner = (
+            '<div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;'
+            'padding:10px 12px;margin:14px 0 8px;font-size:13px;color:#92400e;">'
+            f"<strong>📝 Pilnie kończy się w domu:</strong> {urgent_text}"
+            "</div>"
+        )
+
     staples_banner = ""
     if staple_products:
         staples_text = escape(", ".join(staple_products[:12]))
         staples_banner = (
             '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;'
-            'padding:10px 12px;margin:14px 0;font-size:13px;color:#166534;">'
-            f"<strong>Twoje stałe produkty:</strong> {staples_text}"
+            'padding:10px 12px;margin:8px 0 14px;font-size:13px;color:#166534;">'
+            f"<strong>🧺 Twoje stałe produkty:</strong> {staples_text}"
             "</div>"
         )
 
@@ -267,6 +280,7 @@ def render_new_flyers_email(
         'border-radius:6px;margin-bottom:14px;font-size:15px;color:#1e3a8a;">'
         f"{escape(advice.summary_text)}"
         "</div>"
+        f"{urgent_banner}"
         f"{staples_banner}"
         f"{''.join(store_blocks)}"
         f"{avoided_html}"
@@ -381,10 +395,12 @@ class EmailDigestService:
             try:
                 profile = await self._profiles.get_or_create(user.id)
                 staples = list(profile.staple_products)
+                shopping_list = list(getattr(profile, "shopping_list", []) or [])
                 restock = await self._briefing.collect_restock_signals(user.id, today=ref_day)
 
                 prompt = _build_digest_prompt(
                     new_stores=normalized_stores,
+                    shopping_list=shopping_list,
                     staple_products=staples,
                     restock_items=restock,
                 )
@@ -413,6 +429,7 @@ class EmailDigestService:
                     advice=advice,
                     new_stores=normalized_stores,
                     staple_products=staples,
+                    shopping_list=shopping_list,
                     today=ref_day,
                 )
                 await self._email_provider.send(email_msg)
@@ -448,27 +465,49 @@ class EmailDigestService:
 def _build_digest_prompt(
     *,
     new_stores: Sequence[str],
+    shopping_list: Sequence[str] = (),
     staple_products: Sequence[str],
     restock_items: Sequence[str],
 ) -> str:
-    """Build a focused Advisor prompt tailored to newly arrived flyers and user's staples."""
+    """Build a focused Advisor prompt prioritizing user's running-low list, then staples."""
     stores_part = (
         f"Właśnie weszły nowe gazetki dla sieci: {', '.join(new_stores)}. "
         if new_stores
         else "Właśnie zaktualizowały się gazetki promocyjne. "
     )
-    focus_items: list[str] = []
-    seen: set[str] = set()
-    for item in [*staple_products, *restock_items]:
-        key = item.strip().lower()
-        if key and key not in seen:
-            seen.add(key)
-            focus_items.append(item.strip())
 
-    if focus_items:
+    def _dedupe(items: Sequence[str], exclude: set[str]) -> list[str]:
+        out: list[str] = []
+        for item in items:
+            cleaned = item.strip()
+            key = cleaned.lower()
+            if cleaned and key not in exclude:
+                exclude.add(key)
+                out.append(cleaned)
+        return out
+
+    seen: set[str] = set()
+    urgent = _dedupe(shopping_list, seen)
+    secondary = _dedupe([*staple_products, *restock_items], seen)
+
+    if urgent and secondary:
+        items_part = (
+            "PRIORYTET #1 — te produkty właśnie kończą się u mnie w domu i bardzo zależy mi na "
+            f"sprawdzeniu na nie promocji w pierwszej kolejności: {', '.join(urgent[:12])}. "
+            "Dodatkowo sprawdź najlepsze okazje na moje stałe produkty: "
+            f"{', '.join(secondary[:12])}."
+        )
+    elif urgent:
+        items_part = (
+            "PRIORYTET #1 — te produkty właśnie kończą się u mnie w domu i szukam na nie "
+            f"najlepszych aktualnych lub nadchodzących (w ciągu 3 dni) promocji: "
+            f"{', '.join(urgent[:15])}. Jeśli na część z nich nie ma promocji, dorzuć też "
+            "2–3 naprawdę opłacalne hity z podstawowych kategorii w moich preferowanych sklepach."
+        )
+    elif secondary:
         items_part = (
             "Sprawdź najlepsze aktualne i nadchodzące (w ciągu 3 dni) promocje przede wszystkim "
-            f"na moje stałe / kończące się produkty: {', '.join(focus_items[:15])}. "
+            f"na moje stałe / kończące się produkty: {', '.join(secondary[:15])}. "
             "Jeśli na część z nich nie ma teraz promocji, wskaż też 2–3 naprawdę opłacalne "
             "hity z podstawowych kategorii spożywczych w moich preferowanych sklepach."
         )
