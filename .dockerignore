@@ -17,6 +17,11 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
+# Frontend build artifacts (rebuilt cleanly inside multi-stage Dockerfile)
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
 # Private media, local flyers & eval artifacts
 local_receipts/
 local_flyers/

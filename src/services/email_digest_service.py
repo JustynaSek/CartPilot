@@ -73,7 +73,7 @@ class EmailDigestReport(BaseModel):
         return sum(1 for r in self.results if r.status == "would_send")
 
 
-def _pretty_store_list(stores: Sequence[str]) -> str:
+def _pretty_store_list(stores: Sequence[str]) -> str | None:
     unique: list[str] = []
     seen: set[str] = set()
     for raw in stores:
@@ -83,10 +83,14 @@ def _pretty_store_list(stores: Sequence[str]) -> str:
             seen.add(key)
             unique.append(label)
     if not unique:
-        return "nowe gazetki"
+        return None
     if len(unique) <= 3:
         return ", ".join(unique)
     return f"{', '.join(unique[:3])} (+{len(unique) - 3})"
+
+
+def _format_pln(amount: object) -> str:
+    return f"{amount:.2f}".replace(".", ",") + " zł"
 
 
 def render_new_flyers_email(
@@ -101,7 +105,14 @@ def render_new_flyers_email(
     """Render a clean mobile-first HTML + plain-text digest email for new flyers."""
     ref_day = today or date.today()
     stores_label = _pretty_store_list(new_stores)
-    subject = f"🛒 CartPilot: Nowe gazetki ({stores_label}) — po co i gdzie jechać"
+    if stores_label:
+        subject = f"🛒 CartPilot: Nowe gazetki ({stores_label}) — po co i gdzie jechać"
+        heading = f"🛒 Nowe gazetki: {stores_label}"
+        intro_text = f"Pojawiły się nowe gazetki: {stores_label} ({ref_day.strftime('%d.%m.%Y')})."
+    else:
+        subject = "🛒 CartPilot: Nowe gazetki promocyjne — po co i gdzie jechać"
+        heading = "🛒 Nowe gazetki promocyjne"
+        intro_text = f"Zaktualizowały się gazetki promocyjne ({ref_day.strftime('%d.%m.%Y')})."
 
     # Group matched deals by (store_name, store_format)
     by_store: dict[tuple[str, str], list[MatchedDeal]] = defaultdict(list)
@@ -112,7 +123,7 @@ def render_new_flyers_email(
     text_lines = [
         f"Cześć {display_name}!",
         "",
-        f"Pojawiły się nowe gazetki: {stores_label} ({ref_day.strftime('%d.%m.%Y')}).",
+        intro_text,
         "",
         advice.summary_text,
     ]
@@ -126,7 +137,7 @@ def render_new_flyers_email(
             prefix = "[WKRÓTCE] " if is_upcoming else "- "
             price_parts: list[str] = []
             if deal.promo_price is not None:
-                price_parts.append(f"{deal.promo_price:.2f} zł")
+                price_parts.append(_format_pln(deal.promo_price))
             if deal.unit_price_text:
                 price_parts.append(f"({deal.unit_price_text})")
             date_part = ""
@@ -170,7 +181,7 @@ def render_new_flyers_email(
             if deal.promo_price is not None:
                 price_html = (
                     f'<strong style="color:#047857;font-size:15px;">'
-                    f"{deal.promo_price:.2f} zł</strong>"
+                    f"{_format_pln(deal.promo_price)}</strong>"
                 )
             if deal.unit_price_text:
                 price_html += (
@@ -246,7 +257,7 @@ def render_new_flyers_email(
         '<div style="font-size:12px;color:#9ca3af;text-transform:uppercase;'
         f'letter-spacing:0.6px;">CartPilot · {ref_day.strftime("%d.%m.%Y")}</div>'
         f'<h1 style="margin:6px 0 0;font-size:20px;font-weight:700;">'
-        f"🛒 Nowe gazetki: {escape(stores_label)}</h1>"
+        f"{escape(heading)}</h1>"
         "</div>"
         '<div style="background:#ffffff;padding:18px 20px;border:1px solid #e5e7eb;'
         'border-top:none;border-radius:0 0 12px 12px;">'
