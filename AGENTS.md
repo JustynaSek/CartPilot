@@ -5,6 +5,7 @@ Zanim zaprojektujesz lub zmodyfikujesz kod, trzymaj się założeń opisanych w:
 - `docs/ARCHITECTURE.md` — architektura, podział warstw i stack technologiczny
 - `docs/SCHEMA.sql` — docelowy schemat PostgreSQL + `pgvector`
 - `docs/PHASE_1_SPEC.md` — bieżący zakres MVP i kryteria akceptacji
+- `docs/PROJECT_STATUS_AND_INNOVATION.md` — **żywy dokument statusu projektu**, filarów innowacyjności pod wniosek do akceleratora, wyników ewaluacji AI (`pydantic-evals`), unit economics i cennych wskazówek — **aktualizuj go po każdym większym kroku lub nowej ewaluacji!**
 
 Nie implementuj funkcji z przyszłych faz (gazetki, Agent Doradca, Cron, MCP), dopóki wyraźnie o to nie poproszę.
 

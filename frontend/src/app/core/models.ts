@@ -111,6 +111,45 @@ export interface ReceiptReviewResponse {
   status: 'confirmed' | 'rejected';
 }
 
+export interface CadenceItemDto {
+  normalized_name: string;
+  category: string;
+  purchase_count: number;
+  avg_interval_days: number;
+  days_since_last: number;
+  urgency_ratio: number;
+  last_purchased_at: string;
+}
+
+export interface StoreSpendDto {
+  store: string;
+  label: string;
+  visits: number;
+  total_pln: string | number;
+}
+
+export interface CategorySpendDto {
+  category: string;
+  total_pln: string | number;
+}
+
+export interface PantrySnapshotDto {
+  source_type: 'fridge' | 'pantry' | 'groceries';
+  captured_at: string;
+  summary_note: string;
+  items: PantryItemDto[];
+}
+
+export interface InsightsResponse {
+  days: number;
+  total_spend_pln: string | number;
+  stores: StoreSpendDto[];
+  categories: CategorySpendDto[];
+  restock_candidates: CadenceItemDto[];
+  top_items: CadenceItemDto[];
+  latest_pantry: PantrySnapshotDto | null;
+}
+
 export interface MatchedDeal {
   store_name: string;
   store_format: string;
