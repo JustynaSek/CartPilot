@@ -19,6 +19,7 @@ from src.interfaces.telegram.formatters import (
     format_email_settings,
     format_notifications_settings,
     format_profile,
+    format_shopping_advice_compact,
     format_staples_list,
 )
 from src.interfaces.telegram.keyboards import EmailDigestPrefCallback, notifications_keyboard
@@ -141,7 +142,11 @@ def test_smtp_provider_builds_utf8_multipart_mime() -> None:
 
 def test_render_new_flyers_email_and_profile_formatters() -> None:
     advice = ShoppingAdviceOutput(
-        summary_text="Najlepiej pojechać dziś do Lidla po masło i kawę.",
+        summary_text="Najlepiej pojechać dziś do **Lidla** po masło i kawę.",
+        highlights=[
+            "**Lidl** — masło za **24,95 zł/kg**",
+            "**Brak promocji:** <script>x</script> jogurt",
+        ],
         recommended_stores=["lidl", "stokrotka"],
         matched_deals=[
             MatchedDeal(
@@ -181,7 +186,15 @@ def test_render_new_flyers_email_and_profile_formatters() -> None:
     assert "kapsułki do zmywarki, oliwa" in email.html_body
     assert "kapsułki do zmywarki, oliwa" in email.text_body
     assert "masło, kawa ziarnista" in email.html_body
+    assert "<strong>Lidla</strong>" in email.html_body
+    assert "<strong>24,95 zł/kg</strong>" in email.html_body
+    assert "<script>" not in email.html_body
     assert "Pominęłam Biedronkę" in email.text_body
+
+    tg_compact = format_shopping_advice_compact(advice)
+    assert "<b>Lidla</b>" in tg_compact
+    assert "<b>24,95 zł/kg</b>" in tg_compact
+    assert "<script>" not in tg_compact
 
     generic_email = render_new_flyers_email(
         recipient_email="justyna@example.com",

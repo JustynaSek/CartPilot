@@ -238,6 +238,7 @@ class ShoppingAdviceOutput(BaseModel):
     """Structured recommendation returned by the Shopping Advisor agent."""
 
     summary_text: str = Field(min_length=1)
+    highlights: list[str] = Field(default_factory=list)
     recommended_stores: list[str] = Field(default_factory=list)
     matched_deals: list[MatchedDeal] = Field(default_factory=list)
     avoided_store_note: str | None = None

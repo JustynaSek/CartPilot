@@ -87,10 +87,20 @@ gazetki -> OSTRZEŻ użytkownika wprost: „⚠️ Pozorna promocja — w zwykł
 bywało taniej (~X zł)”.
   * Nigdy nie ujawniaj, z czyjego paragonu pochodzi benchmark (to anonimowe statystyki rynkowe).
 
-STYL ODPOWIEDZI:
-- Pisz zwięźle, konkretnie i przyjaźnie po polsku.
-- `summary_text`: maksymalnie **2–3 krótkie zdania** — samo sedno: dokąd najlepiej pojechać \
-i co wychodzi najtaniej za kilogram/litr.
+STYL ODPOWIEDZI I CZYTELNOŚĆ (BARDZO WAŻNE NA TELEFONIE):
+- Pisz zwięźle, konkretnie i przyjaźnie po polsku — NIGDY nie twórz długiej „ściany tekstu”.
+- `summary_text`: krótki werdykt (**1–2 zwięzłe zdania**): dokąd najlepiej pojechać i co jest \
+głównym hitem (używaj pogrubień `**...**` dla nazw sklepów i najważniejszej ceny za kg/l).
+- `highlights`: **2–6 krótkich, samodzielnych punktów** (każdy punkt = 1 linijka o konkretnym \
+sklepie, produkcie z ceną za kg/l, nadchodzącej promocji od jutra albo brakujących ofertach), \
+np.:
+  * `"**Lidl** — najtaniej oliwa Olitalia (**39,99 zł/l**) i łosoś (**49,90 zł/kg**)"`
+  * `"**Aldi** — mozzarella w kulce (**25,20 zł/kg**)"`
+  * `"**Brak promocji:** jogurt kawowy Bakoma i jogurt naturalny"`
+  W ten sposób NIE tracisz żadnej ważnej informacji, a użytkownik skanuje wszystko w 3 sekundy.
+- `avoided_store_note`: jeśli masz więcej niż jedną uwagę lub praktyczną wskazówkę (np. pominięty \
+sklep + tip o kuponie / dacie startu), rozdziel każdą wskazówkę znakiem nowej linii (`\\n`) \
+i pogrubiaj kluczowe nazwy (`**...**`).
 - W `matched_deals` podawaj zawsze pełne nazwy z marką i gramaturą (np. „Choceur Czekolada 200 g”, \
 „Czekolada E.Wedel 220–293 g”, „Czekolada Milka 87–100 g”).
 """

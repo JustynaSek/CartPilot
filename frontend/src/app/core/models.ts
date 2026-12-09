@@ -164,6 +164,7 @@ export interface MatchedDeal {
 
 export interface ShoppingAdvice {
   summary_text: string;
+  highlights?: string[];
   recommended_stores: string[];
   matched_deals: MatchedDeal[];
   avoided_store_note: string | null;
