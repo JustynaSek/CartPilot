@@ -154,6 +154,7 @@ class ProfileService:
             preferred_stores=list(profile.preferred_stores),
             avoided_stores=list(profile.avoided_stores),
             staple_products=list(profile.staple_products),
+            shopping_list=list(profile.shopping_list),
             custom_rules=[str(r) for r in profile.custom_rules],
         )
 
@@ -205,8 +206,13 @@ class ProfileService:
             ),
         )
         output = result.output
+        updates: dict[str, object] = {}
         if not output.staple_products and current.staple_products:
-            output = output.model_copy(update={"staple_products": list(current.staple_products)})
+            updates["staple_products"] = list(current.staple_products)
+        if not output.shopping_list and current.shopping_list:
+            updates["shopping_list"] = list(current.shopping_list)
+        if updates:
+            output = output.model_copy(update=updates)
         await self._profiles.save_profile(user_id, output, reset_counter=True)
         return output
 
@@ -240,8 +246,11 @@ class ProfileService:
                 model=model,
             ),
         )
-        await self._profiles.save_profile(user_id, result.output, reset_counter=False)
-        return result.output
+        output = result.output
+        if not output.shopping_list and current.shopping_list:
+            output = output.model_copy(update={"shopping_list": list(current.shopping_list)})
+        await self._profiles.save_profile(user_id, output, reset_counter=False)
+        return output
 
     async def get_stats(
         self,
@@ -368,6 +377,21 @@ class ProfileService:
         await self._profiles.set_staple_products(user_id, cleaned)
         return await self.get_profile(user_id)
 
+    async def set_shopping_list(
+        self,
+        user_id: uuid.UUID,
+        shopping_list: list[str],
+    ) -> list[str]:
+        """Deterministically replace the user's 'running low / shopping list' items."""
+        cleaned = parse_staple_products("\n".join(shopping_list))
+        await self._profiles.set_shopping_list(user_id, cleaned)
+        return cleaned
+
+    async def set_display_name(self, user_id: uuid.UUID, display_name: str) -> str:
+        """Update the user's display name (used in Web UI header and emails)."""
+        user = await self._users.set_display_name(user_id, display_name)
+        return user.display_name
+
     async def update_profile_direct(
         self,
         user_id: uuid.UUID,
@@ -375,6 +399,7 @@ class ProfileService:
         preferred_stores: list[str] | None = None,
         avoided_stores: list[str] | None = None,
         staple_products: list[str] | None = None,
+        shopping_list: list[str] | None = None,
         custom_rules: list[str] | None = None,
         profile_markdown: str | None = None,
     ) -> UserProfileOutput:
@@ -411,6 +436,11 @@ class ProfileService:
                 parse_staple_products("\n".join(staple_products))
                 if staple_products is not None
                 else current.staple_products
+            ),
+            shopping_list=(
+                parse_staple_products("\n".join(shopping_list))
+                if shopping_list is not None
+                else current.shopping_list
             ),
             custom_rules=(
                 [r.strip() for r in custom_rules if r.strip()]
@@ -452,6 +482,7 @@ class ProfileService:
             preferred_stores=current.preferred_stores,
             avoided_stores=current.avoided_stores,
             staple_products=current.staple_products,
+            shopping_list=current.shopping_list,
             custom_rules=kept_rules,
         )
         await self._profiles.save_profile(user_id, updated, reset_counter=False)

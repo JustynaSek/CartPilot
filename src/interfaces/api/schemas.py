@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -48,10 +49,12 @@ class CurrentUserResponse(BaseModel):
 class ProfileResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    display_name: str
     profile_markdown: str
     preferred_stores: list[str]
     avoided_stores: list[str]
     staple_products: list[str]
+    shopping_list: list[str]
     custom_rules: list[str]
     email: str | None
     email_digest_enabled: bool
@@ -60,12 +63,37 @@ class ProfileResponse(BaseModel):
 
 
 class UpdateProfileBody(BaseModel):
+    display_name: str | None = Field(default=None, max_length=120)
     preferred_stores: list[str] | None = None
     avoided_stores: list[str] | None = None
     staple_products: list[str] | None = None
+    shopping_list: list[str] | None = None
     custom_rules: list[str] | None = None
     profile_markdown: str | None = None
     email_digest_enabled: bool | None = None
+
+
+class ShoppingListResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    items: list[str]
+    suggested_from_history: list[str]
+    staple_products: list[str]
+
+
+class UpdateShoppingListBody(BaseModel):
+    items: list[str] = Field(default_factory=list)
+
+
+class ReceiptReviewBody(BaseModel):
+    action: Literal["confirm", "reject"]
+
+
+class ReceiptReviewResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    receipt_id: uuid.UUID
+    status: Literal["confirmed", "rejected"]
 
 
 class AdviceRequestBody(BaseModel):

@@ -3,6 +3,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { CartPilotApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { UserProfile, formatStoreLabel } from '../../core/models';
 
 @Component({
@@ -22,6 +23,21 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
         </div>
       } @else {
         @if (profile(); as prof) {
+        <div class="card">
+          <h2 class="section-title">👋 Jak mamy się do Ciebie zwracać?</h2>
+          <p class="muted" style="margin: 0 0 10px;">
+            To imię pojawia się w powitaniach w mailach i w nagłówku aplikacji.
+          </p>
+          <input
+            type="text"
+            name="displayName"
+            class="input"
+            maxlength="120"
+            placeholder="np. Justyna"
+            [(ngModel)]="displayName"
+          />
+        </div>
+
         <div class="card">
           <div class="toggle-row">
             <div>
@@ -310,6 +326,7 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
 })
 export class ProfileComponent implements OnInit {
   private readonly api = inject(CartPilotApiService);
+  private readonly auth = inject(AuthService);
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -317,6 +334,7 @@ export class ProfileComponent implements OnInit {
   readonly saveMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
+  displayName = '';
   emailDigestEnabled = false;
   preferredStores: string[] = [];
   avoidedStores: string[] = [];
@@ -434,6 +452,7 @@ export class ProfileComponent implements OnInit {
 
     this.api
       .updateProfile({
+        display_name: this.displayName.trim() || undefined,
         preferred_stores: this.preferredStores,
         avoided_stores: this.avoidedStores,
         staple_products: this.stapleProducts,
@@ -443,6 +462,14 @@ export class ProfileComponent implements OnInit {
       .subscribe({
         next: (updated) => {
           this.hydrate(updated);
+          const currentUser = this.auth.user();
+          if (currentUser) {
+            this.auth.user.set({
+              ...currentUser,
+              display_name: updated.display_name,
+              email_digest_enabled: updated.email_digest_enabled,
+            });
+          }
           this.saving.set(false);
           this.saveMessage.set('✅ Zapisano Twoje ustawienia!');
         },
@@ -455,6 +482,7 @@ export class ProfileComponent implements OnInit {
 
   private hydrate(prof: UserProfile): void {
     this.profile.set(prof);
+    this.displayName = prof.display_name;
     this.emailDigestEnabled = prof.email_digest_enabled;
     this.preferredStores = [...prof.preferred_stores];
     this.avoidedStores = [...prof.avoided_stores];

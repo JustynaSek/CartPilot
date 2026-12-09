@@ -32,6 +32,7 @@ class ProfileRepository:
         profile.preferred_stores = list(output.preferred_stores)
         profile.avoided_stores = list(output.avoided_stores)
         profile.staple_products = list(output.staple_products)
+        profile.shopping_list = list(output.shopping_list)
         profile.custom_rules = list(output.custom_rules)
         if reset_counter:
             profile.receipts_since_last_update = 0
@@ -46,6 +47,17 @@ class ProfileRepository:
         """Deterministically replace a user's staple products list."""
         profile = await self.get_or_create(user_id)
         profile.staple_products = list(staple_products)
+        await self._session.flush()
+        return profile
+
+    async def set_shopping_list(
+        self,
+        user_id: uuid.UUID,
+        shopping_list: list[str],
+    ) -> UserProfile:
+        """Deterministically replace a user's 'running low / shopping list' items."""
+        profile = await self.get_or_create(user_id)
+        profile.shopping_list = list(shopping_list)
         await self._session.flush()
         return profile
 

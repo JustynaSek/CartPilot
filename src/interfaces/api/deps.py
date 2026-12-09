@@ -15,6 +15,8 @@ from src.db.models import User
 from src.providers.email import EmailProvider, create_email_provider
 from src.services.advisor_service import AdvisorService
 from src.services.auth_service import AuthService, InvalidSessionTokenError
+from src.services.briefing_service import BriefingService
+from src.services.ingestion_service import IngestionService
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -48,6 +50,22 @@ def get_advisor_service(
 ) -> AdvisorService:
     """Provide `AdvisorService` wired to the request DB session."""
     return AdvisorService(session, settings=settings)
+
+
+def get_ingestion_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> IngestionService:
+    """Provide `IngestionService` for in-memory receipt/pantry photo processing."""
+    return IngestionService(session, settings=settings)
+
+
+def get_briefing_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> BriefingService:
+    """Provide `BriefingService` for automatic restock suggestions from receipts/pantry."""
+    return BriefingService(session, settings=settings)
 
 
 async def get_current_user(

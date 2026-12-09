@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 
 import { CartPilotApiService } from '../../core/api.service';
 import { MatchedDeal, ShoppingAdvice, formatStoreLabel } from '../../core/models';
@@ -238,10 +239,19 @@ interface StoreDealsGroup {
     }
   `,
 })
-export class AdvisorComponent {
+export class AdvisorComponent implements OnInit {
   private readonly api = inject(CartPilotApiService);
+  private readonly route = inject(ActivatedRoute);
 
   question = '';
+
+  ngOnInit(): void {
+    const initialQ = this.route.snapshot.queryParamMap.get('q')?.trim();
+    if (initialQ) {
+      this.question = initialQ;
+      this.ask();
+    }
+  }
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly advice = signal<ShoppingAdvice | null>(null);

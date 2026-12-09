@@ -116,11 +116,12 @@ advisor_agent: Agent[AdvisorDeps, ShoppingAdviceOutput] = Agent(
 
 @advisor_agent.tool
 async def get_user_profile(ctx: RunContext[AdvisorDeps]) -> dict[str, object]:
-    """Read the user's preferred stores, avoided stores, staple products, rules, and summary."""
+    """Read the user's preferred/avoided stores, running-low list, staples, rules, and summary."""
     profile = await ProfileRepository(ctx.deps.session).get_or_create(ctx.deps.user_id)
     return {
         "preferred_stores": list(profile.preferred_stores),
         "avoided_stores": list(profile.avoided_stores),
+        "shopping_list": list(profile.shopping_list),
         "staple_products": list(profile.staple_products),
         "custom_rules": [str(r) for r in profile.custom_rules],
         "profile_markdown": profile.profile_markdown,
@@ -259,6 +260,7 @@ def format_preloaded_profile_context(profile: UserProfileOutput) -> str:
     """Format a user's profile concisely for direct prompt injection (saves 1 LLM tool round)."""
     pref = ", ".join(profile.preferred_stores) if profile.preferred_stores else "brak"
     avoid = ", ".join(profile.avoided_stores) if profile.avoided_stores else "brak"
+    running_low = ", ".join(profile.shopping_list) if profile.shopping_list else "brak"
     staples = ", ".join(profile.staple_products) if profile.staple_products else "brak"
     rules = "; ".join(profile.custom_rules) if profile.custom_rules else "brak"
     summary = profile.profile_markdown.strip() or "brak dodatkowego opisu"
@@ -266,6 +268,7 @@ def format_preloaded_profile_context(profile: UserProfileOutput) -> str:
         "PROFIL UŻYTKOWNIKA (już załadowany — NIE wywołuj get_user_profile):\n"
         f"- Preferowane sklepy: {pref}\n"
         f"- Unikane sklepy: {avoid}\n"
+        f"- Pilnie kończy się w domu (PRIORYTET #1): {running_low}\n"
         f"- Stałe produkty (priorytet przy szukaniu promocji): {staples}\n"
         f"- Zasady: {rules}\n"
         f"- Opis: {summary}"

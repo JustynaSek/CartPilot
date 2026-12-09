@@ -20,8 +20,10 @@ from src.interfaces.api.app import create_app
 from src.interfaces.api.deps import (
     get_advisor_service,
     get_app_settings,
+    get_briefing_service,
     get_db_session,
     get_email_provider,
+    get_ingestion_service,
 )
 from src.providers.email import OutgoingEmail
 from src.services.auth_service import (
@@ -29,6 +31,7 @@ from src.services.auth_service import (
     issue_session_token,
     verify_session_token,
 )
+from src.services.ingestion_service import IngestionOutcome
 
 
 class _FakeEmailProvider:
@@ -57,6 +60,7 @@ class _InMemoryState:
                 preferred_stores=[],
                 avoided_stores=[],
                 staple_products=[],
+                shopping_list=[],
                 custom_rules=[],
                 receipts_since_last_update=0,
             )
@@ -205,6 +209,18 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
     ) -> object:
         return state.get_or_create_profile(user_id)
 
+    async def _set_display_name(
+        self: UserRepository,
+        user_id: uuid.UUID,
+        display_name: str,
+    ) -> object:
+        cleaned = " ".join(display_name.strip().split())[:120]
+        if not cleaned:
+            raise ValueError("Imię nie może być puste.")
+        user = state.users_by_id[user_id]
+        user.display_name = cleaned
+        return user
+
     async def _save_profile(
         self: ProfileRepository,
         user_id: uuid.UUID,
@@ -217,7 +233,17 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
         prof.preferred_stores = list(output.preferred_stores)  # type: ignore[attr-defined]
         prof.avoided_stores = list(output.avoided_stores)  # type: ignore[attr-defined]
         prof.staple_products = list(output.staple_products)  # type: ignore[attr-defined]
+        prof.shopping_list = list(output.shopping_list)  # type: ignore[attr-defined]
         prof.custom_rules = list(output.custom_rules)  # type: ignore[attr-defined]
+        return prof
+
+    async def _set_shopping_list(
+        self: ProfileRepository,
+        user_id: uuid.UUID,
+        items: list[str],
+    ) -> object:
+        prof = state.get_or_create_profile(user_id)
+        prof.shopping_list = list(items)
         return prof
 
     async def _freshness(self: FlyerService) -> list[StoreFreshness]:
@@ -240,13 +266,57 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
     monkeypatch.setattr(UserRepository, "get_by_email", _get_by_email)
     monkeypatch.setattr(UserRepository, "get_or_create_by_email", _get_or_create_by_email)
     monkeypatch.setattr(UserRepository, "update_notification_prefs", _update_prefs)
+    monkeypatch.setattr(UserRepository, "set_display_name", _set_display_name)
     monkeypatch.setattr(AuthCodeRepository, "create", _create_code)
     monkeypatch.setattr(AuthCodeRepository, "get_latest_active", _get_latest_code)
     monkeypatch.setattr(AuthCodeRepository, "increment_attempts", _inc_attempts)
     monkeypatch.setattr(AuthCodeRepository, "mark_consumed", _consume)
     monkeypatch.setattr(ProfileRepository, "get_or_create", _get_or_create_profile)
     monkeypatch.setattr(ProfileRepository, "save_profile", _save_profile)
+    monkeypatch.setattr(ProfileRepository, "set_shopping_list", _set_shopping_list)
     monkeypatch.setattr(FlyerService, "get_store_freshness", _freshness)
+
+    class _FakeBriefing:
+        async def collect_restock_signals(self, user_id: uuid.UUID) -> list[str]:
+            return ["mleko", "jajka"]
+
+    pending_receipt_id = uuid.uuid4()
+
+    class _FakeIngestion:
+        def __init__(self) -> None:
+            self.last_bytes: bytes = b""
+            self.last_trigger: str = ""
+
+        async def process_photo(
+            self,
+            user: object,
+            image_bytes: bytes,
+            *,
+            media_type: str = "image/jpeg",
+            trigger_type: str = "web_photo",
+        ) -> IngestionOutcome:
+            self.last_bytes = image_bytes
+            self.last_trigger = trigger_type
+            return IngestionOutcome(
+                status="receipt_pending_review",
+                receipt_id=pending_receipt_id,
+            )
+
+    from src.services.profile_service import ProfileService
+
+    async def _fake_set_receipt_status(
+        self: ProfileService,
+        user_id: uuid.UUID,
+        receipt_id: uuid.UUID,
+        new_status: str,
+    ) -> bool:
+        return receipt_id == pending_receipt_id
+
+    async def _fake_auto_refresh(self: ProfileService, user_id: uuid.UUID) -> bool:
+        return False
+
+    monkeypatch.setattr(ProfileService, "set_receipt_status", _fake_set_receipt_status)
+    monkeypatch.setattr(ProfileService, "maybe_auto_refresh_profile", _fake_auto_refresh)
 
     class _FakeAdvisor:
         def __init__(self) -> None:
@@ -276,10 +346,14 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
             )
 
     fake_advisor = _FakeAdvisor()
+    fake_ingestion = _FakeIngestion()
+    fake_briefing = _FakeBriefing()
     app = create_app(settings)
     app.dependency_overrides[get_app_settings] = lambda: settings
     app.dependency_overrides[get_email_provider] = lambda: fake_email
     app.dependency_overrides[get_advisor_service] = lambda: fake_advisor
+    app.dependency_overrides[get_ingestion_service] = lambda: fake_ingestion
+    app.dependency_overrides[get_briefing_service] = lambda: fake_briefing
 
     async def _override_db():
         yield dummy_session
@@ -349,11 +423,12 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
         assert me.json()["email"] == "tester@example.test"
         assert me.json()["has_telegram"] is False
 
-        # 8. PUT + GET /api/profile
+        # 8. PUT + GET /api/profile (including display_name)
         put_prof = await client.put(
             "/api/profile",
             headers=headers,
             json={
+                "display_name": "Justyna",
                 "preferred_stores": ["Lidl", "Kaufland"],
                 "avoided_stores": ["Biedronka"],
                 "staple_products": ["masło", "mleko bez laktozy", "masło"],
@@ -363,12 +438,61 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
         )
         assert put_prof.status_code == 200
         body = put_prof.json()
+        assert body["display_name"] == "Justyna"
         assert body["preferred_stores"] == ["lidl", "kaufland"]
         assert body["avoided_stores"] == ["biedronka"]
         assert body["staple_products"] == ["masło", "mleko bez laktozy"]
         assert body["email_digest_enabled"] is True
         assert "lidl" in body["available_stores"]
         assert "stokrotka" in body["multi_format_stores"]
+
+        # 8b. PUT + GET /api/shopping-list ("Co się kończy")
+        put_list = await client.put(
+            "/api/shopping-list",
+            headers=headers,
+            json={"items": ["kapsułki do zmywarki", "oliwa", "oliwa"]},
+        )
+        assert put_list.status_code == 200
+        assert put_list.json()["items"] == ["kapsułki do zmywarki", "oliwa"]
+        assert put_list.json()["suggested_from_history"] == ["mleko", "jajka"]
+
+        get_list = await client.get("/api/shopping-list", headers=headers)
+        assert get_list.status_code == 200
+        assert get_list.json()["items"] == ["kapsułki do zmywarki", "oliwa"]
+
+        # 8c. POST /api/photos (rejects non-image, accepts image bytes in RAM)
+        bad_file = await client.post(
+            "/api/photos",
+            headers=headers,
+            files={"file": ("notes.txt", b"hello", "text/plain")},
+        )
+        assert bad_file.status_code == 400
+
+        ok_photo = await client.post(
+            "/api/photos",
+            headers=headers,
+            files={"file": ("receipt.jpg", b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")},
+        )
+        assert ok_photo.status_code == 200
+        assert ok_photo.json()["status"] == "receipt_pending_review"
+        assert fake_ingestion.last_trigger == "web_photo"
+        assert fake_ingestion.last_bytes.startswith(b"\xff\xd8")
+
+        # 8d. POST /api/receipts/{id}/review
+        confirm_resp = await client.post(
+            f"/api/receipts/{pending_receipt_id}/review",
+            headers=headers,
+            json={"action": "confirm"},
+        )
+        assert confirm_resp.status_code == 200
+        assert confirm_resp.json()["status"] == "confirmed"
+
+        missing_resp = await client.post(
+            f"/api/receipts/{uuid.uuid4()}/review",
+            headers=headers,
+            json={"action": "reject"},
+        )
+        assert missing_resp.status_code == 404
 
         # 9. POST /api/advice
         adv = await client.post(

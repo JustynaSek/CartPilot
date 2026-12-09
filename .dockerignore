@@ -33,5 +33,6 @@ docs/
 *.jpg
 *.jpeg
 *.png
+!frontend/public/*.png
 *.heic
 *.webp

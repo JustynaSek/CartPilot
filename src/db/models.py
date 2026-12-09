@@ -108,6 +108,7 @@ class UserProfile(Base):
     preferred_stores: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     avoided_stores: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     staple_products: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    shopping_list: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     custom_rules: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
     receipts_since_last_update: Mapped[int] = mapped_column(server_default=text("0"))
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

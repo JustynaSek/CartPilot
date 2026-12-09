@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import Settings
@@ -14,9 +15,11 @@ from src.domain.schemas import ShoppingAdviceOutput
 from src.interfaces.api.deps import (
     get_advisor_service,
     get_app_settings,
+    get_briefing_service,
     get_current_user,
     get_db_session,
     get_email_provider,
+    get_ingestion_service,
 )
 from src.interfaces.api.schemas import (
     AdviceRequestBody,
@@ -25,9 +28,13 @@ from src.interfaces.api.schemas import (
     FlyersStatusResponse,
     FlyerStoreStatusItem,
     ProfileResponse,
+    ReceiptReviewBody,
+    ReceiptReviewResponse,
     RequestCodeBody,
     RequestCodeResponse,
+    ShoppingListResponse,
     UpdateProfileBody,
+    UpdateShoppingListBody,
     VerifyCodeBody,
 )
 from src.providers.email import EmailProvider
@@ -39,11 +46,15 @@ from src.services.auth_service import (
     EmailNotAllowedError,
     InvalidAuthCodeError,
 )
+from src.services.briefing_service import BriefingService
 from src.services.flyer_service import FlyerService
+from src.services.ingestion_service import IngestionOutcome, IngestionService
 from src.services.profile_service import ProfileService
 from src.services.telemetry import TRANSIENT_MODEL_ERRORS
 
 router = APIRouter(prefix="/api", tags=["cartpilot"])
+
+MAX_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB hard guard in RAM
 
 DEFAULT_ADVICE_QUESTION = (
     "Co dzisiaj warto kupić i do którego sklepu najlepiej pojechać na podstawie "
@@ -145,10 +156,12 @@ async def get_profile(
     profile = await profile_service.get_profile(current_user.id)
     email, email_enabled = await profile_service.get_email_settings(current_user.id)
     return ProfileResponse(
+        display_name=current_user.display_name,
         profile_markdown=profile.profile_markdown,
         preferred_stores=profile.preferred_stores,
         avoided_stores=profile.avoided_stores,
         staple_products=profile.staple_products,
+        shopping_list=profile.shopping_list,
         custom_rules=profile.custom_rules,
         email=email,
         email_digest_enabled=email_enabled,
@@ -164,13 +177,26 @@ async def update_profile(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> ProfileResponse:
-    """Deterministically update profile stores, staples, rules, and email digest toggle."""
+    """Deterministically update profile stores, staples, rules, name, and email toggle."""
     profile_service = ProfileService(session, settings=settings)
+    display_name = current_user.display_name
+    if body.display_name is not None:
+        try:
+            display_name = await profile_service.set_display_name(
+                current_user.id, body.display_name
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
     updated = await profile_service.update_profile_direct(
         current_user.id,
         preferred_stores=body.preferred_stores,
         avoided_stores=body.avoided_stores,
         staple_products=body.staple_products,
+        shopping_list=body.shopping_list,
         custom_rules=body.custom_rules,
         profile_markdown=body.profile_markdown,
     )
@@ -179,16 +205,125 @@ async def update_profile(
 
     email, email_enabled = await profile_service.get_email_settings(current_user.id)
     return ProfileResponse(
+        display_name=display_name,
         profile_markdown=updated.profile_markdown,
         preferred_stores=updated.preferred_stores,
         avoided_stores=updated.avoided_stores,
         staple_products=updated.staple_products,
+        shopping_list=updated.shopping_list,
         custom_rules=updated.custom_rules,
         email=email,
         email_digest_enabled=email_enabled,
         available_stores=sorted(FETCHERS),
         multi_format_stores={k: list(v) for k, v in MULTI_FORMAT_STORES.items()},
     )
+
+
+@router.get("/shopping-list", response_model=ShoppingListResponse)
+async def get_shopping_list(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    briefing_service: Annotated[BriefingService, Depends(get_briefing_service)],
+) -> ShoppingListResponse:
+    """Return user's 'running low' list, staple products, and receipt/pantry restock hints."""
+    profile = await ProfileService(session, settings=settings).get_profile(current_user.id)
+    suggested = await briefing_service.collect_restock_signals(current_user.id)
+    return ShoppingListResponse(
+        items=profile.shopping_list,
+        suggested_from_history=suggested,
+        staple_products=profile.staple_products,
+    )
+
+
+@router.put("/shopping-list", response_model=ShoppingListResponse)
+async def update_shopping_list(
+    body: UpdateShoppingListBody,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    briefing_service: Annotated[BriefingService, Depends(get_briefing_service)],
+) -> ShoppingListResponse:
+    """Replace the user's 'running low' shopping list (zero LLM cost)."""
+    profile_service = ProfileService(session, settings=settings)
+    cleaned = await profile_service.set_shopping_list(current_user.id, body.items)
+    profile = await profile_service.get_profile(current_user.id)
+    suggested = await briefing_service.collect_restock_signals(current_user.id)
+    return ShoppingListResponse(
+        items=cleaned,
+        suggested_from_history=suggested,
+        staple_products=profile.staple_products,
+    )
+
+
+@router.post("/photos", response_model=IngestionOutcome)
+async def upload_photo(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    ingestion_service: Annotated[IngestionService, Depends(get_ingestion_service)],
+    file: Annotated[UploadFile, File()],
+) -> IngestionOutcome:
+    """Analyze a receipt or fridge/pantry photo strictly in RAM (never persisted to disk)."""
+    media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if not media_type.startswith("image/"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Obsługujemy wyłącznie pliki graficzne (JPG, PNG, WEBP, HEIC).",
+        )
+
+    image_bytes = await file.read(MAX_UPLOAD_IMAGE_BYTES + 1)
+    if not image_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Przesłany plik jest pusty.",
+        )
+    if len(image_bytes) > MAX_UPLOAD_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Zdjęcie jest zbyt duże (maksymalnie 10 MB).",
+        )
+
+    try:
+        outcome = await ingestion_service.process_photo(
+            current_user,
+            image_bytes,
+            media_type=media_type,
+            trigger_type="web_photo",
+        )
+        if outcome.status == "receipt_confirmed":
+            await ProfileService(session, settings=settings).maybe_auto_refresh_profile(
+                current_user.id
+            )
+    except TRANSIENT_MODEL_ERRORS as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model AI jest chwilowo przeciążony — spróbuj ponownie za chwilę.",
+        ) from exc
+
+    return outcome
+
+
+@router.post("/receipts/{receipt_id}/review", response_model=ReceiptReviewResponse)
+async def review_receipt(
+    receipt_id: uuid.UUID,
+    body: ReceiptReviewBody,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> ReceiptReviewResponse:
+    """Confirm a pending receipt (saving price benchmarks) or reject and delete it."""
+    new_status = "confirmed" if body.action == "confirm" else "rejected"
+    profile_service = ProfileService(session, settings=settings)
+    updated = await profile_service.set_receipt_status(current_user.id, receipt_id, new_status)
+    if not updated:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Nie znaleziono paragonu do zatwierdzenia.",
+        )
+    if new_status == "confirmed":
+        await profile_service.maybe_auto_refresh_profile(current_user.id)
+    return ReceiptReviewResponse(receipt_id=receipt_id, status=new_status)
 
 
 @router.post("/advice", response_model=ShoppingAdviceOutput)
