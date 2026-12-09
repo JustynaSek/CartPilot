@@ -11,9 +11,10 @@
 CartPilot działa w modelu **multi-tenant** (wiele niezależnych gospodarstw domowych na jednej infrastrukturze) i udostępnia jeden wspólny „mózg” AI (`src/services/` + `src/agents/`) przez **trzy kanały**:
 1. **Aplikacja webowa / PWA (Angular 19 + FastAPI)** — zero instalacji ze sklepu, działa na telefonie („Dodaj do ekranu głównego” w trybie pełnoekranowym) i komputerze:
    - Logowanie bez hasła 6-cyfrowym kodem na e-mail + ścisła whitelista `ALLOWED_EMAILS`.
+   - **✨ 3-krokowy Kreator Startowy (`/welcome`) + Pomoc (`?`)** — automatyczny onboarding dla nowych użytkowników (Imię → Sklepy + formaty → Stałe produkty + Mail → od razu pierwsza rekomendacja, eliminuje *cold start* w 30 sekund!) oraz 4-punktowy przewodnik pod przyciskiem `?` w nagłówku.
    - **🧭 Gdzie kupić?** (`/advisor`) — interaktywny Doradca AI porównujący promocje z 7 sieci, przeliczający ceny na `zł/kg` i `zł/l`, wykrywający pozorne obniżki i uwzględniający promocje startujące za 1–3 dni.
    - **📝 Zapasy i cykle** (`/shopping-list`) — ręczna lista *„Co się kończy?”* (priorytet #1 dla AI), automatyczne szacowanie zapasów z kadencji paragonów, ostatni stan lodówki oraz podsumowanie wydatków z 30 dni per sklep i kategoria.
-   - **📸 Zdjęcie** (`/upload`) — aparat/galeria dla paragonów (OCR + pętla refleksji + zatwierdzanie przy różnicy sumy) oraz zdjęć lodówki/spiżarni.
+   - **📸 Zdjęcie** (`/upload`) — obsługa pojedynczych i wielu zdjęć naraz: równoległy multi-upload kilku niezależnych paragonów (do 3 naraz z izolowaną weryfikacją matematyki i refleksją) oraz tryb łączony (**1 długi paragon / kilka półek jednej lodówki** w jednym wywołaniu Vision, `POST /api/photos/combined`).
    - **📰 Gazetki** (`/flyers`) — podgląd świeżości ofert ze wszystkich 7 monitorowanych sieci.
    - **⚙️ Profil** (`/profile`) — imię, preferowane/omijane sklepy, formaty sieci wieloformatowych (np. Stokrotka Express / Market / Supermarket), stałe produkty (`staple_products`), reguły dietetyczne i przełącznik maili.
 2. **Automatyczne personalizowane maile HTML** (`EmailDigestService`, SMTP Gmail + gotowy provider Resend API) — wysyłane automatycznie po pojawieniu się nowych gazetek, tylko gdy AI znajdzie pasujące promocje (zero spamu).

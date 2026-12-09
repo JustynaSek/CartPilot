@@ -39,6 +39,14 @@ export class CartPilotApiService {
     return this.http.post<IngestionOutcome>('/api/photos', formData);
   }
 
+  uploadPhotosCombined(files: File[]): Observable<IngestionOutcome> {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file, file.name);
+    }
+    return this.http.post<IngestionOutcome>('/api/photos/combined', formData);
+  }
+
   reviewReceipt(
     receiptId: string,
     action: 'confirm' | 'reject',

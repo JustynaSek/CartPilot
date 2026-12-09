@@ -253,8 +253,8 @@ import { AdviceResultComponent } from '../../shared/advice-result.component';
                   @for (item of pantry.items; track $index) {
                     <span
                       class="badge"
-                      [class.badge-fresh]="item.level === 'full'"
-                      [class.badge-warn]="item.level !== 'full'"
+                      [class.badge-fresh]="item.level === 'high' || item.level === 'medium'"
+                      [class.badge-warn]="item.level === 'low' || item.level === 'empty'"
                     >
                       {{ levelIcon(item.level) }} {{ item.name }}
                     </span>
@@ -684,8 +684,9 @@ export class ShoppingListComponent implements OnInit {
     return cat.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
   }
 
-  levelIcon(level: 'full' | 'low' | 'empty'): string {
-    if (level === 'full') return '🟢';
+  levelIcon(level: 'high' | 'medium' | 'low' | 'empty'): string {
+    if (level === 'high') return '🟢';
+    if (level === 'medium') return '🔵';
     if (level === 'low') return '🟡';
     return '🔴';
   }

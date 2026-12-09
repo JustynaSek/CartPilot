@@ -9,6 +9,8 @@ Implements the prompt rules from Section 3A of `docs/PHASE_1_SPEC.md`:
 - Deposits (kaucje) and shopping bags (reklamówki) mapped to category `"inne"`.
 """
 
+from collections.abc import Sequence
+
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.agent import AgentRunResult
 
@@ -57,14 +59,27 @@ async def extract_receipt(
     image_bytes: bytes,
     *,
     media_type: str = "image/jpeg",
+    extra_images: Sequence[tuple[bytes, str]] = (),
     model: ModelRef | None = None,
 ) -> AgentRunResult[ReceiptExtraction]:
-    """Pass 1: Extract structured data from a Polish fiscal receipt photo."""
+    """Pass 1: Extract structured data from one or more photos of a single Polish fiscal receipt."""
+    if extra_images:
+        prompt = (
+            f"Otrzymujesz {1 + len(extra_images)} zdjęcia JEDNEGO długiego paragonu "
+            "(np. górna i dolna część). Połącz je w jeden kompletny obiekt `ReceiptExtraction`: "
+            "odczytaj wszystkie pozycje, sklep, datę i końcową linię SUMA PLN, ale NIE duplikuj "
+            "pozycji widocznych na zakładce między kolejnymi zdjęciami."
+        )
+    else:
+        prompt = "Odczytaj wszystkie pozycje, sklep, datę oraz SUMA PLN z tego paragonu."
+
+    parts: list[str | BinaryContent] = [
+        prompt,
+        BinaryContent(data=image_bytes, media_type=media_type),
+        *(BinaryContent(data=data, media_type=mt) for data, mt in extra_images),
+    ]
     return await receipt_ocr_agent.run(
-        [
-            "Odczytaj wszystkie pozycje, sklep, datę oraz SUMA PLN z tego paragonu.",
-            BinaryContent(data=image_bytes, media_type=media_type),
-        ],
+        parts,
         model=resolve_model(model, tier="fast"),
     )
 
@@ -75,23 +90,31 @@ async def reflect_receipt(
     validation_feedback: str,
     *,
     media_type: str = "image/jpeg",
+    extra_images: Sequence[tuple[bytes, str]] = (),
     model: ModelRef | None = None,
 ) -> AgentRunResult[ReceiptExtraction]:
-    """Pass 2 (Reflection): Re-examine the receipt image using deterministic error feedback."""
+    """Pass 2 (Reflection): Re-examine receipt image(s) using deterministic error feedback."""
     previous_json = previous_extraction.model_dump_json(indent=2)
+    overlap_hint = (
+        " Sprawdź też, czy żadna pozycja nie została zdublowana na zakładce między zdjęciami."
+        if extra_images
+        else ""
+    )
     prompt = (
         "Poprzednia próba odczytu tego paragonu nie przeszła walidacji matematycznej lub "
         "kompletności danych.\n\n"
         f"DIAGNOZA BŁĘDU:\n{validation_feedback}\n\n"
         f"TWÓJ POPRZEDNI WYNIK (JSON):\n{previous_json}\n\n"
         "Sprawdź ponownie zdjęcie paragonu linijka po linijce — w szczególności linie "
-        "OPUST / RABAT / PROMOCJA, brakujące pozycje oraz linię SUMA PLN — i zwróć "
-        "poprawiony, pełny obiekt `ReceiptExtraction`."
+        f"OPUST / RABAT / PROMOCJA, brakujące pozycje oraz linię SUMA PLN{overlap_hint} — "
+        "i zwróć poprawiony, pełny obiekt `ReceiptExtraction`."
     )
+    parts: list[str | BinaryContent] = [
+        prompt,
+        BinaryContent(data=image_bytes, media_type=media_type),
+        *(BinaryContent(data=data, media_type=mt) for data, mt in extra_images),
+    ]
     return await receipt_ocr_agent.run(
-        [
-            prompt,
-            BinaryContent(data=image_bytes, media_type=media_type),
-        ],
+        parts,
         model=resolve_model(model, tier="fast"),
     )

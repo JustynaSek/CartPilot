@@ -286,6 +286,7 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
         def __init__(self) -> None:
             self.last_bytes: bytes = b""
             self.last_trigger: str = ""
+            self.last_combined_count: int = 0
 
         async def process_photo(
             self,
@@ -299,6 +300,20 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
             self.last_trigger = trigger_type
             return IngestionOutcome(
                 status="receipt_pending_review",
+                receipt_id=pending_receipt_id,
+            )
+
+        async def process_photos_combined(
+            self,
+            user: object,
+            images: list[tuple[bytes, str]],
+            *,
+            trigger_type: str = "web_photo",
+        ) -> IngestionOutcome:
+            self.last_combined_count = len(images)
+            self.last_trigger = trigger_type
+            return IngestionOutcome(
+                status="receipt_confirmed",
                 receipt_id=pending_receipt_id,
             )
 
@@ -527,6 +542,29 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
         assert ok_photo.json()["status"] == "receipt_pending_review"
         assert fake_ingestion.last_trigger == "web_photo"
         assert fake_ingestion.last_bytes.startswith(b"\xff\xd8")
+
+        # 8c2. POST /api/photos/combined (multi-part long receipt / multi-shelf fridge)
+        combined_ok = await client.post(
+            "/api/photos/combined",
+            headers=headers,
+            files=[
+                ("files", ("part1.jpg", b"\xff\xd8\xff\xe0part1", "image/jpeg")),
+                ("files", ("part2.jpg", b"\xff\xd8\xff\xe0part2", "image/jpeg")),
+            ],
+        )
+        assert combined_ok.status_code == 200
+        assert combined_ok.json()["status"] == "receipt_confirmed"
+        assert fake_ingestion.last_combined_count == 2
+
+        too_many = await client.post(
+            "/api/photos/combined",
+            headers=headers,
+            files=[
+                ("files", (f"p{i}.jpg", b"\xff\xd8\xff\xe0x", "image/jpeg"))
+                for i in range(6)
+            ],
+        )
+        assert too_many.status_code == 400
 
         # 8d. POST /api/receipts/{id}/review
         confirm_resp = await client.post(

@@ -1,11 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { CartPilotApiService } from '../../core/api.service';
 import { ShoppingAdvice } from '../../core/models';
 import { AdviceResultComponent } from '../../shared/advice-result.component';
+import { ONBOARDING_STORAGE_KEY } from '../onboarding/onboarding.component';
 
 @Component({
   selector: 'app-advisor',
@@ -100,6 +101,7 @@ import { AdviceResultComponent } from '../../shared/advice-result.component';
 export class AdvisorComponent implements OnInit {
   private readonly api = inject(CartPilotApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   question = '';
   readonly loading = signal(false);
@@ -118,6 +120,34 @@ export class AdvisorComponent implements OnInit {
     if (initialQ) {
       this.question = initialQ;
       this.ask();
+      return;
+    }
+
+    if (!this.isOnboardingDismissed()) {
+      this.api.getProfile().subscribe({
+        next: (prof) => {
+          const isBrandNew =
+            prof.preferred_stores.length === 0 && prof.staple_products.length === 0;
+          if (isBrandNew) {
+            void this.router.navigate(['/welcome']);
+          } else {
+            try {
+              localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+            } catch {
+              // Ignore storage errors.
+            }
+          }
+        },
+        error: () => undefined,
+      });
+    }
+  }
+
+  private isOnboardingDismissed(): boolean {
+    try {
+      return localStorage.getItem(ONBOARDING_STORAGE_KEY) === '1';
+    } catch {
+      return false;
     }
   }
 

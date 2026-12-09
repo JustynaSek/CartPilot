@@ -58,7 +58,31 @@ from src.services.telemetry import TRANSIENT_MODEL_ERRORS
 
 router = APIRouter(prefix="/api", tags=["cartpilot"])
 
-MAX_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB hard guard in RAM
+MAX_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB hard guard per photo in RAM
+MAX_COMBINED_PHOTOS = 5
+
+
+async def _read_validated_image(file: UploadFile) -> tuple[bytes, str]:
+    """Validate an uploaded image file and read its raw bytes strictly into RAM."""
+    media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if not media_type.startswith("image/"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Obsługujemy wyłącznie pliki graficzne (JPG, PNG, WEBP, HEIC).",
+        )
+
+    image_bytes = await file.read(MAX_UPLOAD_IMAGE_BYTES + 1)
+    if not image_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Przesłany plik jest pusty.",
+        )
+    if len(image_bytes) > MAX_UPLOAD_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Zdjęcie jest zbyt duże (maksymalnie 10 MB).",
+        )
+    return image_bytes, media_type
 
 DEFAULT_ADVICE_QUESTION = (
     "Co dzisiaj warto kupić i do którego sklepu najlepiej pojechać na podstawie "
@@ -269,30 +293,54 @@ async def upload_photo(
     file: Annotated[UploadFile, File()],
 ) -> IngestionOutcome:
     """Analyze a receipt or fridge/pantry photo strictly in RAM (never persisted to disk)."""
-    media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
-    if not media_type.startswith("image/"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Obsługujemy wyłącznie pliki graficzne (JPG, PNG, WEBP, HEIC).",
-        )
-
-    image_bytes = await file.read(MAX_UPLOAD_IMAGE_BYTES + 1)
-    if not image_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Przesłany plik jest pusty.",
-        )
-    if len(image_bytes) > MAX_UPLOAD_IMAGE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Zdjęcie jest zbyt duże (maksymalnie 10 MB).",
-        )
+    image_bytes, media_type = await _read_validated_image(file)
 
     try:
         outcome = await ingestion_service.process_photo(
             current_user,
             image_bytes,
             media_type=media_type,
+            trigger_type="web_photo",
+        )
+        if outcome.status == "receipt_confirmed":
+            await ProfileService(session, settings=settings).maybe_auto_refresh_profile(
+                current_user.id
+            )
+    except TRANSIENT_MODEL_ERRORS as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model AI jest chwilowo przeciążony — spróbuj ponownie za chwilę.",
+        ) from exc
+
+    return outcome
+
+
+@router.post("/photos/combined", response_model=IngestionOutcome)
+async def upload_photos_combined(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    ingestion_service: Annotated[IngestionService, Depends(get_ingestion_service)],
+    files: Annotated[list[UploadFile], File()],
+) -> IngestionOutcome:
+    """Analyze 1..5 photos of ONE long receipt or ONE fridge/pantry in a single Vision call."""
+    if not files:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Wybierz co najmniej jedno zdjęcie.",
+        )
+    if len(files) > MAX_COMBINED_PHOTOS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Możesz połączyć maksymalnie {MAX_COMBINED_PHOTOS} zdjęć naraz.",
+        )
+
+    images = [await _read_validated_image(f) for f in files]
+
+    try:
+        outcome = await ingestion_service.process_photos_combined(
+            current_user,
+            images,
             trigger_type="web_photo",
         )
         if outcome.status == "receipt_confirmed":

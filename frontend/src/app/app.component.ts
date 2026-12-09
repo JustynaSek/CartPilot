@@ -1,13 +1,14 @@
-import { Component, OnInit, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 import { AuthService } from './core/auth.service';
 import { PwaInstallService } from './core/pwa-install.service';
+import { HelpModalComponent } from './shared/help-modal.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, HelpModalComponent],
   template: `
     @if (auth.isAuthenticated()) {
       <header class="topbar">
@@ -26,6 +27,15 @@ import { PwaInstallService } from './core/pwa-install.service';
                 📲 Zainstaluj
               </button>
             }
+            <button
+              type="button"
+              class="btn btn-ghost help-btn"
+              (click)="showHelp.set(true)"
+              title="Jak działa CartPilot?"
+              aria-label="Pomoc"
+            >
+              ?
+            </button>
             @if (auth.user(); as me) {
               <span class="user-name">{{ me.display_name }}</span>
             }
@@ -62,6 +72,9 @@ import { PwaInstallService } from './core/pwa-install.service';
           <small>Profil</small>
         </a>
       </nav>
+    }
+    @if (showHelp()) {
+      <app-help-modal (closed)="showHelp.set(false)" (startWizard)="openWizard()" />
     }
   `,
   styles: `
@@ -116,6 +129,15 @@ import { PwaInstallService } from './core/pwa-install.service';
       padding: 6px 10px;
       font-size: 0.82rem;
     }
+    .help-btn {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
     .user-name {
       display: none;
       font-size: 0.85rem;
@@ -167,12 +189,19 @@ import { PwaInstallService } from './core/pwa-install.service';
   `,
 })
 export class AppComponent implements OnInit {
+  private readonly router = inject(Router);
   readonly auth = inject(AuthService);
   readonly pwa = inject(PwaInstallService);
+  readonly showHelp = signal(false);
 
   ngOnInit(): void {
     if (this.auth.isAuthenticated() && !this.auth.user()) {
       this.auth.loadMe().subscribe({ error: () => undefined });
     }
+  }
+
+  openWizard(): void {
+    this.showHelp.set(false);
+    void this.router.navigate(['/welcome']);
   }
 }
