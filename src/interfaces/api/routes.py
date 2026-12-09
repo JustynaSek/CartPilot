@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import Settings
@@ -24,15 +24,19 @@ from src.interfaces.api.deps import (
 from src.interfaces.api.schemas import (
     AdviceRequestBody,
     AuthSessionResponse,
+    CategorySpendItem,
     CurrentUserResponse,
     FlyersStatusResponse,
     FlyerStoreStatusItem,
+    InsightsResponse,
+    PantrySnapshotResponse,
     ProfileResponse,
     ReceiptReviewBody,
     ReceiptReviewResponse,
     RequestCodeBody,
     RequestCodeResponse,
     ShoppingListResponse,
+    StoreSpendItem,
     UpdateProfileBody,
     UpdateShoppingListBody,
     VerifyCodeBody,
@@ -370,4 +374,48 @@ async def get_flyers_status(
         stores=items,
         total_active_offers=sum(i.active_offers for i in items),
         stale_count=sum(1 for i in items if i.is_stale),
+    )
+
+
+@router.get("/insights", response_model=InsightsResponse)
+async def get_insights(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    days: Annotated[int, Query(ge=7, le=120)] = 30,
+) -> InsightsResponse:
+    """Return purchase cadence, latest fridge snapshot, and 30-day receipt spend stats."""
+    profile_service = ProfileService(session, settings=settings)
+    cadence = await profile_service.get_cadence_report(current_user.id)
+    stats = await profile_service.get_stats(current_user.id, days=days)
+    pantry = await profile_service.get_latest_pantry_snapshot(current_user.id)
+
+    return InsightsResponse(
+        days=stats.days,
+        total_spend_pln=stats.total_spend_pln,
+        stores=[
+            StoreSpendItem(
+                store=s.store,
+                label=s.store.replace("_", " ").title(),
+                visits=s.visits,
+                total_pln=s.total_pln,
+            )
+            for s in stats.stores
+        ],
+        categories=[
+            CategorySpendItem(category=c.category, total_pln=c.total_pln)
+            for c in stats.categories
+        ],
+        restock_candidates=cadence.restock_candidates,
+        top_items=cadence.top_items,
+        latest_pantry=(
+            PantrySnapshotResponse(
+                source_type=pantry.source_type,
+                captured_at=pantry.captured_at,
+                summary_note=pantry.summary_note,
+                items=pantry.items,
+            )
+            if pantry is not None
+            else None
+        ),
     )

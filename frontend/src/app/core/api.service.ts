@@ -5,6 +5,7 @@ import { Observable } from 'rxjs';
 import {
   FlyersStatus,
   IngestionOutcome,
+  InsightsResponse,
   ReceiptReviewResponse,
   ShoppingAdvice,
   ShoppingListResponse,
@@ -51,5 +52,9 @@ export class CartPilotApiService {
 
   getFlyersStatus(): Observable<FlyersStatus> {
     return this.http.get<FlyersStatus>('/api/flyers/status');
+  }
+
+  getInsights(days = 30): Observable<InsightsResponse> {
+    return this.http.get<InsightsResponse>(`/api/insights?days=${days}`);
   }
 }

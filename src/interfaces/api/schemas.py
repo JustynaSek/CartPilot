@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from src.domain.schemas import CadenceItem, PantryItem, PantrySourceType
 
 
 class RequestCodeBody(BaseModel):
@@ -116,3 +119,40 @@ class FlyersStatusResponse(BaseModel):
     stores: list[FlyerStoreStatusItem]
     total_active_offers: int
     stale_count: int
+
+
+class StoreSpendItem(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    store: str
+    label: str
+    visits: int
+    total_pln: Decimal
+
+
+class CategorySpendItem(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    category: str
+    total_pln: Decimal
+
+
+class PantrySnapshotResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source_type: PantrySourceType
+    captured_at: datetime
+    summary_note: str
+    items: list[PantryItem] = Field(default_factory=list)
+
+
+class InsightsResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    days: int
+    total_spend_pln: Decimal
+    stores: list[StoreSpendItem] = Field(default_factory=list)
+    categories: list[CategorySpendItem] = Field(default_factory=list)
+    restock_candidates: list[CadenceItem] = Field(default_factory=list)
+    top_items: list[CadenceItem] = Field(default_factory=list)
+    latest_pantry: PantrySnapshotResponse | None = None

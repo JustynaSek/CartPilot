@@ -17,6 +17,7 @@ from src.core.models_registry import ModelRef, resolve_model
 from src.db.models import User
 from src.db.repositories import (
     AgentRunRepository,
+    PantryRepository,
     PriceBenchmarkRepository,
     PriceObservation,
     ProfileRepository,
@@ -31,7 +32,7 @@ from src.domain.offer_utils import (
     normalize_store_format,
     normalize_store_name,
 )
-from src.domain.schemas import CadenceItem, UserProfileOutput
+from src.domain.schemas import CadenceItem, PantryItem, PantrySourceType, UserProfileOutput
 from src.services.telemetry import run_tracked_agent
 
 AUTO_PROFILE_REFRESH_EVERY = 5
@@ -98,6 +99,15 @@ class StatsReport(BaseModel):
     api_cost_usd: Decimal
 
 
+class PantrySnapshotSummary(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source_type: PantrySourceType
+    captured_at: datetime
+    summary_note: str
+    items: list[PantryItem] = Field(default_factory=list)
+
+
 class ProfileService:
     """Business logic for `/start`, `/co_kupuje`, `/profil`, `/statystyki`, and chat updates."""
 
@@ -111,6 +121,7 @@ class ProfileService:
         self._settings = settings or get_settings()
         self._users = UserRepository(session)
         self._receipts = ReceiptRepository(session)
+        self._pantry = PantryRepository(session)
         self._benchmarks = PriceBenchmarkRepository(session)
         self._profiles = ProfileRepository(session)
         self._agent_runs = AgentRunRepository(session)
@@ -273,6 +284,28 @@ class ProfileService:
             stores=[StoreStat(store=s, visits=v, total_pln=t) for s, v, t in raw_stores[:8]],
             categories=[CategoryStat(category=c, total_pln=t) for c, t in raw_categories[:8]],
             api_cost_usd=api_cost,
+        )
+
+    async def get_latest_pantry_snapshot(
+        self,
+        user_id: uuid.UUID,
+    ) -> PantrySnapshotSummary | None:
+        """Return the user's most recent fridge/pantry snapshot if available."""
+        snap = await self._pantry.get_latest(user_id)
+        if snap is None:
+            return None
+        parsed_items: list[PantryItem] = []
+        for raw in snap.detected_items or []:
+            if isinstance(raw, dict):
+                try:
+                    parsed_items.append(PantryItem.model_validate(raw))
+                except Exception:
+                    continue
+        return PantrySnapshotSummary(
+            source_type=snap.source_type,  # type: ignore[arg-type]
+            captured_at=snap.captured_at,
+            summary_note=snap.summary_note or "",
+            items=parsed_items,
         )
 
     async def set_receipt_status(

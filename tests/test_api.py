@@ -15,7 +15,7 @@ from pydantic import SecretStr
 
 from src.core.config import Settings
 from src.db.repositories.offer_repo import StoreFreshness
-from src.domain.schemas import MatchedDeal, ShoppingAdviceOutput
+from src.domain.schemas import CadenceItem, MatchedDeal, PantryItem, ShoppingAdviceOutput
 from src.interfaces.api.app import create_app
 from src.interfaces.api.deps import (
     get_advisor_service,
@@ -302,7 +302,14 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
                 receipt_id=pending_receipt_id,
             )
 
-    from src.services.profile_service import ProfileService
+    from src.services.profile_service import (
+        CadenceReport,
+        CategoryStat,
+        PantrySnapshotSummary,
+        ProfileService,
+        StatsReport,
+        StoreStat,
+    )
 
     async def _fake_set_receipt_status(
         self: ProfileService,
@@ -315,8 +322,51 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
     async def _fake_auto_refresh(self: ProfileService, user_id: uuid.UUID) -> bool:
         return False
 
+    async def _fake_cadence_report(
+        self: ProfileService,
+        user_id: uuid.UUID,
+    ) -> CadenceReport:
+        item = CadenceItem(
+            normalized_name="masło ekstra",
+            category="nabial",
+            purchase_count=4,
+            avg_interval_days=6.0,
+            days_since_last=5.5,
+            urgency_ratio=0.92,
+            last_purchased_at=datetime(2026, 12, 4, 10, 0, tzinfo=UTC),
+        )
+        return CadenceReport(restock_candidates=[item], top_items=[item])
+
+    async def _fake_stats(
+        self: ProfileService,
+        user_id: uuid.UUID,
+        *,
+        days: int = 30,
+    ) -> StatsReport:
+        return StatsReport(
+            days=days,
+            total_spend_pln=Decimal("420.50"),
+            stores=[StoreStat(store="lidl", visits=4, total_pln=Decimal("320.50"))],
+            categories=[CategoryStat(category="nabial", total_pln=Decimal("95.00"))],
+            api_cost_usd=Decimal("0.1200"),
+        )
+
+    async def _fake_latest_pantry(
+        self: ProfileService,
+        user_id: uuid.UUID,
+    ) -> PantrySnapshotSummary:
+        return PantrySnapshotSummary(
+            source_type="fridge",
+            captured_at=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
+            summary_note="Kończy się mleko i masło.",
+            items=[PantryItem(name="mleko", category="nabial", level="low")],
+        )
+
     monkeypatch.setattr(ProfileService, "set_receipt_status", _fake_set_receipt_status)
     monkeypatch.setattr(ProfileService, "maybe_auto_refresh_profile", _fake_auto_refresh)
+    monkeypatch.setattr(ProfileService, "get_cadence_report", _fake_cadence_report)
+    monkeypatch.setattr(ProfileService, "get_stats", _fake_stats)
+    monkeypatch.setattr(ProfileService, "get_latest_pantry_snapshot", _fake_latest_pantry)
 
     class _FakeAdvisor:
         def __init__(self) -> None:
@@ -509,6 +559,15 @@ async def test_api_magic_code_auth_profile_advice_and_flyers(
         assert flyers.status_code == 200
         assert flyers.json()["total_active_offers"] == 42
         assert flyers.json()["stale_count"] == 1
+
+        # 11. GET /api/insights
+        insights = await client.get("/api/insights?days=30", headers=headers)
+        assert insights.status_code == 200
+        ins = insights.json()
+        assert ins["total_spend_pln"] == "420.50"
+        assert ins["stores"][0]["label"] == "Lidl"
+        assert ins["restock_candidates"][0]["normalized_name"] == "masło ekstra"
+        assert ins["latest_pantry"]["items"][0]["name"] == "mleko"
 
 
 @pytest.mark.asyncio
