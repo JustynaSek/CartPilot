@@ -1,5 +1,7 @@
 """Pantry & fridge vision agent — extracts visible household stock levels from photos."""
 
+from collections.abc import Sequence
+
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.agent import AgentRunResult
 
@@ -38,17 +40,27 @@ async def analyze_pantry(
     *,
     source_hint: PantrySourceType | None = None,
     media_type: str = "image/jpeg",
+    extra_images: Sequence[tuple[bytes, str]] = (),
     model: ModelRef | None = None,
 ) -> AgentRunResult[PantryExtraction]:
-    """Analyze a fridge/pantry/groceries photo in memory using `MODEL_FAST`."""
-    prompt = "Rozpoznaj widoczne produkty i oceń ich poziom zapasu na tym zdjęciu."
+    """Analyze one or more photos of the same fridge/pantry/groceries in memory."""
+    if extra_images:
+        prompt = (
+            f"Otrzymujesz {1 + len(extra_images)} zdjęcia tej samej lodówki / spiżarni / zakupów "
+            "(np. różne półki i drzwi). Rozpoznaj widoczne produkty i połącz je w jedną listę "
+            "bez duplikatów wraz z oceną ich poziomu zapasu."
+        )
+    else:
+        prompt = "Rozpoznaj widoczne produkty i oceń ich poziom zapasu na tym zdjęciu."
     if source_hint is not None:
         prompt += f" Klasyfikator wstępnie rozpoznał typ zdjęcia jako: `{source_hint}`."
 
+    parts: list[str | BinaryContent] = [
+        prompt,
+        BinaryContent(data=image_bytes, media_type=media_type),
+        *(BinaryContent(data=data, media_type=mt) for data, mt in extra_images),
+    ]
     return await pantry_vision_agent.run(
-        [
-            prompt,
-            BinaryContent(data=image_bytes, media_type=media_type),
-        ],
+        parts,
         model=resolve_model(model, tier="fast"),
     )

@@ -80,7 +80,7 @@ export interface ReceiptValidationDto {
 export interface PantryItemDto {
   name: string;
   category: string;
-  level: 'full' | 'low' | 'empty';
+  level: 'high' | 'medium' | 'low' | 'empty';
 }
 
 export interface PantryExtractionDto {

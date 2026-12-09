@@ -13,6 +13,7 @@ Implements Section 3A of `docs/PHASE_1_SPEC.md`:
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
@@ -105,7 +106,27 @@ class IngestionService:
         media_type: str = "image/jpeg",
         trigger_type: str = "telegram_photo",
     ) -> IngestionOutcome:
-        """Process raw photo bytes in memory for `user`."""
+        """Process a single raw photo in memory for `user`."""
+        return await self.process_photos_combined(
+            user,
+            [(image_bytes, media_type)],
+            trigger_type=trigger_type,
+        )
+
+    async def process_photos_combined(
+        self,
+        user: User,
+        images: Sequence[tuple[bytes, str]],
+        *,
+        trigger_type: str = "web_photo",
+    ) -> IngestionOutcome:
+        """Process 1..N photos of ONE logical object (long receipt or multi-shelf fridge)."""
+        if not images:
+            raise ValueError("Przekazano pustą listę zdjęć.")
+
+        image_bytes, media_type = images[0]
+        extra_images = tuple(images[1:])
+
         used_today = await self._users.count_photos_today(user.id)
         if used_today >= user.daily_image_limit:
             return IngestionOutcome(
@@ -140,6 +161,7 @@ class IngestionService:
                 user=user,
                 image_bytes=image_bytes,
                 media_type=media_type,
+                extra_images=extra_images,
                 trigger_type=trigger_type,
                 classification=classification,
                 source_hint=classification.image_type,
@@ -150,6 +172,7 @@ class IngestionService:
             user=user,
             image_bytes=image_bytes,
             media_type=media_type,
+            extra_images=extra_images,
             trigger_type=trigger_type,
             classification=classification,
             daily_used=used_today + 1,
@@ -161,6 +184,7 @@ class IngestionService:
         user: User,
         image_bytes: bytes,
         media_type: str,
+        extra_images: Sequence[tuple[bytes, str]] = (),
         trigger_type: str,
         classification: ImageClassification,
         source_hint: PantrySourceType,
@@ -177,6 +201,7 @@ class IngestionService:
                 image_bytes,
                 source_hint=source_hint,
                 media_type=media_type,
+                extra_images=extra_images,
                 model=pantry_model,
             ),
         )
@@ -199,6 +224,7 @@ class IngestionService:
         user: User,
         image_bytes: bytes,
         media_type: str,
+        extra_images: Sequence[tuple[bytes, str]] = (),
         trigger_type: str,
         classification: ImageClassification,
         daily_used: int,
@@ -212,7 +238,12 @@ class IngestionService:
             trigger_type=trigger_type,
             agent_name="receipt_ocr",
             model=ocr_model,
-            call=lambda: extract_receipt(image_bytes, media_type=media_type, model=ocr_model),
+            call=lambda: extract_receipt(
+                image_bytes,
+                media_type=media_type,
+                extra_images=extra_images,
+                model=ocr_model,
+            ),
         )
         extraction = pass1.output
         validation = validate_receipt(extraction)
@@ -235,6 +266,7 @@ class IngestionService:
                     previous_extraction=previous,
                     validation_feedback=feedback,
                     media_type=media_type,
+                    extra_images=extra_images,
                     model=ocr_model,
                 ),
             )
