@@ -1,10 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { EMPTY, Subject, catchError, debounceTime, switchMap } from 'rxjs';
 
 import { CartPilotApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { UserProfile, formatStoreLabel } from '../../core/models';
+import { PwaInstallService } from '../../core/pwa-install.service';
 
 @Component({
   selector: 'app-profile',
@@ -23,6 +26,36 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
         </div>
       } @else {
         @if (profile(); as prof) {
+        @if (!pwa.installed()) {
+          <div class="card pwa-card">
+            <div class="toggle-row">
+              <div>
+                <h2 class="section-title" style="margin-bottom: 4px;">📲 Zainstaluj jako aplikację</h2>
+                @if (pwa.canPromptInstall()) {
+                  <p class="muted" style="margin: 0;">
+                    Dodaj ikonę CartPilot na ekran główny telefonu — otwiera się na pełnym ekranie jak zwykła aplikacja.
+                  </p>
+                } @else if (pwa.isIos) {
+                  <p class="muted" style="margin: 0;">
+                    Na iPhonie kliknij ikonę <strong>Udostępnij</strong> (na dole Safari), a potem
+                    <strong>„Do ekranu początkowego”</strong>.
+                  </p>
+                } @else {
+                  <p class="muted" style="margin: 0;">
+                    W menu przeglądarki (<code>⋮</code> w prawym górnym rogu Chrome) wybierz
+                    <strong>„Zainstaluj aplikację”</strong> lub <strong>„Dodaj do ekranu głównego”</strong>.
+                  </p>
+                }
+              </div>
+              @if (pwa.canPromptInstall()) {
+                <button type="button" class="btn btn-primary" (click)="pwa.promptInstall()">
+                  Zainstaluj
+                </button>
+              }
+            </div>
+          </div>
+        }
+
         <div class="card">
           <h2 class="section-title">👋 Jak mamy się do Ciebie zwracać?</h2>
           <p class="muted" style="margin: 0 0 10px;">
@@ -35,6 +68,7 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
             maxlength="120"
             placeholder="np. Justyna"
             [(ngModel)]="displayName"
+            (ngModelChange)="scheduleSave()"
           />
         </div>
 
@@ -47,7 +81,11 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
               </p>
             </div>
             <label class="switch">
-              <input type="checkbox" [(ngModel)]="emailDigestEnabled" />
+              <input
+                type="checkbox"
+                [(ngModel)]="emailDigestEnabled"
+                (ngModelChange)="scheduleSave()"
+              />
               <span class="slider"></span>
             </label>
           </div>
@@ -192,23 +230,20 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
           }
         </div>
 
-        <div class="save-bar">
-          <button type="button" class="btn btn-primary save-btn" (click)="save()" [disabled]="saving()">
-            @if (saving()) {
-              <span class="spinner"></span> Zapisuję...
-            } @else {
-              💾 Zapisz ustawienia
-            }
-          </button>
-        </div>
-
-        @if (saveMessage()) {
-          <div class="alert alert-success">{{ saveMessage() }}</div>
-        }
         @if (errorMessage()) {
           <div class="alert alert-error">{{ errorMessage() }}</div>
         }
         }
+      }
+
+      @if (saving() || saveMessage()) {
+        <div class="autosave-toast" [class.toast-saved]="!saving()">
+          @if (saving()) {
+            <span class="spinner toast-spinner"></span> Zapisuję...
+          } @else {
+            {{ saveMessage() }}
+          }
+        </div>
       }
     </div>
   `,
@@ -308,18 +343,39 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
     .rule-item:last-child {
       border-bottom: none;
     }
-    .save-bar {
-      margin-top: 18px;
-      display: flex;
-      justify-content: flex-end;
+    .pwa-card {
+      background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 75%);
+      border-color: var(--primary-border);
     }
-    .save-btn {
-      width: 100%;
+    .autosave-toast {
+      position: fixed;
+      right: 16px;
+      bottom: 78px;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
     }
-    @media (min-width: 640px) {
-      .save-btn {
-        width: auto;
-        min-width: 220px;
+    .toast-saved {
+      background: var(--primary);
+    }
+    .toast-spinner {
+      width: 14px;
+      height: 14px;
+      border-width: 2px;
+      border-color: rgba(255, 255, 255, 0.35);
+      border-top-color: #ffffff;
+    }
+    @media (min-width: 680px) {
+      .autosave-toast {
+        bottom: 24px;
       }
     }
   `,
@@ -327,6 +383,10 @@ import { UserProfile, formatStoreLabel } from '../../core/models';
 export class ProfileComponent implements OnInit {
   private readonly api = inject(CartPilotApiService);
   private readonly auth = inject(AuthService);
+  readonly pwa = inject(PwaInstallService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly saveTrigger$ = new Subject<void>();
+  private clearToastTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -355,6 +415,36 @@ export class ProfileComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    this.saveTrigger$
+      .pipe(
+        debounceTime(300),
+        switchMap(() => {
+          this.saving.set(true);
+          this.errorMessage.set(null);
+          return this.api.updateProfile(this.buildPayload()).pipe(
+            catchError((err: unknown) => {
+              this.saving.set(false);
+              this.errorMessage.set(this.extractError(err, 'Nie udało się zapisać zmian.'));
+              return EMPTY;
+            }),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((updated) => {
+        this.profile.set(updated);
+        const currentUser = this.auth.user();
+        if (currentUser) {
+          this.auth.user.set({
+            ...currentUser,
+            display_name: updated.display_name,
+            email_digest_enabled: updated.email_digest_enabled,
+          });
+        }
+        this.saving.set(false);
+        this.showSavedToast();
+      });
+
     this.api.getProfile().subscribe({
       next: (prof) => {
         this.hydrate(prof);
@@ -365,6 +455,13 @@ export class ProfileComponent implements OnInit {
         this.errorMessage.set(this.extractError(err, 'Nie udało się wczytać profilu.'));
       },
     });
+  }
+
+  scheduleSave(): void {
+    if (this.loading()) {
+      return;
+    }
+    this.saveTrigger$.next();
   }
 
   multiFormatEntries(): Array<{ store: string; formats: string[] }> {
@@ -389,6 +486,7 @@ export class ProfileComponent implements OnInit {
       this.preferredStores = [...this.preferredStores, store];
       this.avoidedStores = this.avoidedStores.filter((s) => s !== store);
     }
+    this.scheduleSave();
   }
 
   toggleAvoided(store: string): void {
@@ -398,10 +496,12 @@ export class ProfileComponent implements OnInit {
       this.avoidedStores = [...this.avoidedStores, store];
       this.preferredStores = this.preferredStores.filter((s) => s !== store);
     }
+    this.scheduleSave();
   }
 
   selectStoreFormat(store: string, fmt: string): void {
     this.storeFormats = { ...this.storeFormats, [store]: fmt };
+    this.scheduleSave();
   }
 
   addStaple(): void {
@@ -409,21 +509,27 @@ export class ProfileComponent implements OnInit {
       .split(/[,;\n]+/)
       .map((p) => p.trim())
       .filter(Boolean);
+    let changed = false;
     for (const item of parts) {
-      this.addStapleDirect(item);
+      if (this.appendStaple(item)) {
+        changed = true;
+      }
     }
     this.newStaple = '';
+    if (changed) {
+      this.scheduleSave();
+    }
   }
 
   addStapleDirect(item: string): void {
-    const exists = this.stapleProducts.some((p) => p.toLowerCase() === item.toLowerCase());
-    if (!exists) {
-      this.stapleProducts = [...this.stapleProducts, item];
+    if (this.appendStaple(item)) {
+      this.scheduleSave();
     }
   }
 
   removeStaple(item: string): void {
     this.stapleProducts = this.stapleProducts.filter((p) => p !== item);
+    this.scheduleSave();
   }
 
   addRule(): void {
@@ -433,51 +539,49 @@ export class ProfileComponent implements OnInit {
     }
     if (!this.customRules.includes(trimmed)) {
       this.customRules = [...this.customRules, trimmed];
+      this.scheduleSave();
     }
     this.newRule = '';
   }
 
   removeRule(rule: string): void {
     this.customRules = this.customRules.filter((r) => r !== rule);
+    this.scheduleSave();
   }
 
-  save(): void {
-    this.saving.set(true);
-    this.saveMessage.set(null);
-    this.errorMessage.set(null);
+  private appendStaple(item: string): boolean {
+    const exists = this.stapleProducts.some((p) => p.toLowerCase() === item.toLowerCase());
+    if (exists) {
+      return false;
+    }
+    this.stapleProducts = [...this.stapleProducts, item];
+    return true;
+  }
 
+  private buildPayload() {
     const formatRules = Object.entries(this.storeFormats)
       .filter(([, fmt]) => Boolean(fmt))
       .map(([store, fmt]) => `Format sklepu ${store}: ${fmt}`);
 
-    this.api
-      .updateProfile({
-        display_name: this.displayName.trim() || undefined,
-        preferred_stores: this.preferredStores,
-        avoided_stores: this.avoidedStores,
-        staple_products: this.stapleProducts,
-        custom_rules: [...this.customRules, ...formatRules],
-        email_digest_enabled: this.emailDigestEnabled,
-      })
-      .subscribe({
-        next: (updated) => {
-          this.hydrate(updated);
-          const currentUser = this.auth.user();
-          if (currentUser) {
-            this.auth.user.set({
-              ...currentUser,
-              display_name: updated.display_name,
-              email_digest_enabled: updated.email_digest_enabled,
-            });
-          }
-          this.saving.set(false);
-          this.saveMessage.set('✅ Zapisano Twoje ustawienia!');
-        },
-        error: (err: unknown) => {
-          this.saving.set(false);
-          this.errorMessage.set(this.extractError(err, 'Nie udało się zapisać zmian.'));
-        },
-      });
+    return {
+      display_name: this.displayName.trim() || undefined,
+      preferred_stores: this.preferredStores,
+      avoided_stores: this.avoidedStores,
+      staple_products: this.stapleProducts,
+      custom_rules: [...this.customRules, ...formatRules],
+      email_digest_enabled: this.emailDigestEnabled,
+    };
+  }
+
+  private showSavedToast(): void {
+    this.saveMessage.set('✓ Zapisano');
+    if (this.clearToastTimer) {
+      clearTimeout(this.clearToastTimer);
+    }
+    this.clearToastTimer = setTimeout(() => {
+      this.saveMessage.set(null);
+      this.clearToastTimer = null;
+    }, 2000);
   }
 
   private hydrate(prof: UserProfile): void {

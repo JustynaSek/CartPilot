@@ -2,6 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 import { AuthService } from './core/auth.service';
+import { PwaInstallService } from './core/pwa-install.service';
 
 @Component({
   selector: 'app-root',
@@ -20,6 +21,11 @@ import { AuthService } from './core/auth.service';
             <a routerLink="/profile" routerLinkActive="active">Profil</a>
           </nav>
           <div class="user-actions">
+            @if (pwa.canPromptInstall()) {
+              <button type="button" class="btn btn-primary install-pill" (click)="pwa.promptInstall()">
+                📲 Zainstaluj
+              </button>
+            }
             @if (auth.user(); as me) {
               <span class="user-name">{{ me.display_name }}</span>
             }
@@ -106,6 +112,10 @@ import { AuthService } from './core/auth.service';
       align-items: center;
       gap: 6px;
     }
+    .install-pill {
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
     .user-name {
       display: none;
       font-size: 0.85rem;
@@ -158,6 +168,7 @@ import { AuthService } from './core/auth.service';
 })
 export class AppComponent implements OnInit {
   readonly auth = inject(AuthService);
+  readonly pwa = inject(PwaInstallService);
 
   ngOnInit(): void {
     if (this.auth.isAuthenticated() && !this.auth.user()) {
