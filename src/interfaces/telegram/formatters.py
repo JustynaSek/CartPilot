@@ -1,5 +1,6 @@
 """Pure Polish UX message formatters (HTML parse mode, escaped safely)."""
 
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date
@@ -220,16 +221,35 @@ def format_flyer_result(result: FlyerPersistResult) -> str:
     )
 
 
+_MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _safe_tg_bold(text: str) -> str:
+    """Escape HTML and convert `**bold**` markers to Telegram `<b>` tags safely."""
+    return _MD_BOLD_RE.sub(r"<b>\1</b>", escape(text))
+
+
 def format_shopping_advice_compact(advice: ShoppingAdviceOutput) -> str:
     """Short mobile-first summary shown by default (fits on 1 phone screen)."""
-    lines = ["🧭 <b>Plan zakupów</b>\n", escape(advice.summary_text)]
+    lines = ["🧭 <b>Plan zakupów</b>\n", _safe_tg_bold(advice.summary_text)]
+
+    if advice.highlights:
+        lines.append("")
+        for hl in advice.highlights[:6]:
+            if hl.strip():
+                lines.append(f"• {_safe_tg_bold(hl.strip())}")
 
     if advice.recommended_stores:
         stores = ", ".join(escape(s.replace("_", " ").title()) for s in advice.recommended_stores)
         lines.append(f"\n🏪 <b>Sklepy:</b> {stores}")
 
     if advice.avoided_store_note:
-        lines.append(f"\nℹ️ <i>{escape(advice.avoided_store_note)}</i>")
+        tip_lines = "\n".join(
+            f"• {_safe_tg_bold(line.strip())}"
+            for line in advice.avoided_store_note.splitlines()
+            if line.strip()
+        )
+        lines.append(f"\n💡 <b>Warto wiedzieć:</b>\n{tip_lines}")
 
     return "\n".join(lines)
 
@@ -241,7 +261,13 @@ def format_shopping_advice(
 ) -> str:
     """Format Shopping Advisor recommendations grouped by store for crisp Telegram readability."""
     ref_day = today or date.today()
-    lines = ["🧭 <b>Plan zakupów</b>\n", escape(advice.summary_text)]
+    lines = ["🧭 <b>Plan zakupów</b>\n", _safe_tg_bold(advice.summary_text)]
+
+    if advice.highlights:
+        lines.append("")
+        for hl in advice.highlights[:6]:
+            if hl.strip():
+                lines.append(f"• {_safe_tg_bold(hl.strip())}")
 
     if advice.matched_deals:
         by_store: dict[tuple[str, str], list[MatchedDeal]] = defaultdict(list)
@@ -278,7 +304,12 @@ def format_shopping_advice(
         lines.append(f"\n🏪 <b>Polecane sklepy:</b> {stores}")
 
     if advice.avoided_store_note:
-        lines.append(f"\nℹ️ <i>{escape(advice.avoided_store_note)}</i>")
+        tip_lines = "\n".join(
+            f"• {_safe_tg_bold(line.strip())}"
+            for line in advice.avoided_store_note.splitlines()
+            if line.strip()
+        )
+        lines.append(f"\n💡 <b>Warto wiedzieć:</b>\n{tip_lines}")
 
     return "\n".join(lines)
 

@@ -9,6 +9,7 @@ clean mobile-friendly HTML + plain-text email via the configured `EmailProvider`
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -93,6 +94,18 @@ def _format_pln(amount: object) -> str:
     return f"{amount:.2f}".replace(".", ",") + " zł"
 
 
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _safe_bold_html(text: str) -> str:
+    """Escape HTML first, then convert `**bold**` markers to `<strong>` safely."""
+    return _BOLD_RE.sub(r"<strong>\1</strong>", escape(text))
+
+
+def _strip_bold_markers(text: str) -> str:
+    return _BOLD_RE.sub(r"\1", text)
+
+
 def render_new_flyers_email(
     *,
     recipient_email: str,
@@ -126,8 +139,12 @@ def render_new_flyers_email(
         "",
         intro_text,
         "",
-        advice.summary_text,
+        _strip_bold_markers(advice.summary_text),
     ]
+    if advice.highlights:
+        text_lines.append("")
+        for hl in advice.highlights:
+            text_lines.append(f"• {_strip_bold_markers(hl)}")
     if shopping_list:
         text_lines.extend(["", f"Pilnie kończy się w domu: {', '.join(shopping_list[:15])}"])
     if staple_products:
@@ -254,10 +271,37 @@ def render_new_flyers_email(
 
     avoided_html = ""
     if advice.avoided_store_note:
+        tip_lines = [
+            f'<li style="margin:4px 0;">{_safe_bold_html(line.strip())}</li>'
+            for line in advice.avoided_store_note.splitlines()
+            if line.strip()
+        ]
         avoided_html = (
-            '<p style="font-size:13px;color:#6b7280;font-style:italic;margin-top:12px;">'
-            f"ℹ️ {escape(advice.avoided_store_note)}</p>"
+            '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;'
+            'padding:12px 14px;margin-top:14px;font-size:13px;color:#78350f;">'
+            '<div style="font-weight:700;margin-bottom:4px;">💡 Warto wiedzieć</div>'
+            f'<ul style="list-style:none;padding:0;margin:0;">{"".join(tip_lines)}</ul>'
+            "</div>"
         )
+
+    highlights_html = ""
+    if advice.highlights:
+        hl_rows = "".join(
+            f'<li style="margin:6px 0;">• {_safe_bold_html(hl.strip())}</li>'
+            for hl in advice.highlights
+            if hl.strip()
+        )
+        highlights_html = (
+            '<ul style="list-style:none;padding:10px 0 0;margin:10px 0 0;'
+            'border-top:1px solid #bfdbfe;font-size:14px;color:#1e3a8a;">'
+            f"{hl_rows}</ul>"
+        )
+
+    summary_paragraphs = "".join(
+        f'<p style="margin:0 0 8px;">{_safe_bold_html(part.strip())}</p>'
+        for part in advice.summary_text.splitlines()
+        if part.strip()
+    )
 
     html_body = (
         "<!DOCTYPE html><html lang='pl'><head><meta charset='utf-8'></head>"
@@ -278,7 +322,8 @@ def render_new_flyers_email(
         "</strong>! Oto szybkie podsumowanie, gdzie i po co warto teraz pojechać:</p>"
         '<div style="background:#eff6ff;border-left:4px solid #2563eb;padding:12px 14px;'
         'border-radius:6px;margin-bottom:14px;font-size:15px;color:#1e3a8a;">'
-        f"{escape(advice.summary_text)}"
+        f"{summary_paragraphs}"
+        f"{highlights_html}"
         "</div>"
         f"{urgent_banner}"
         f"{staples_banner}"
