@@ -1,15 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 
 import { CartPilotApiService } from '../../core/api.service';
-import { InsightsResponse } from '../../core/models';
+import { InsightsResponse, ShoppingAdvice } from '../../core/models';
+import { AdviceResultComponent } from '../../shared/advice-result.component';
 
 @Component({
   selector: 'app-shopping-list',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, AdviceResultComponent],
   template: `
     <div class="page-container">
       <h1 class="page-title">📝 Zapasy i cykle zakupowe</h1>
@@ -56,7 +57,70 @@ import { InsightsResponse } from '../../core/models';
             </form>
 
             @if (items().length > 0) {
-              <ul class="check-list">
+              <div class="top-actions-bar">
+                <button
+                  type="button"
+                  class="btn btn-primary check-deals-btn"
+                  [disabled]="dealsLoading()"
+                  (click)="checkDealsNow()"
+                >
+                  @if (dealsLoading()) {
+                    <span class="spinner"></span> Sprawdzam promocje...
+                  } @else {
+                    🧭 Sprawdź promocje na tę listę ({{ items().length }})
+                  }
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost"
+                  [disabled]="saving()"
+                  (click)="clearAll()"
+                >
+                  Wyczyść
+                </button>
+              </div>
+            } @else {
+              <div class="empty-box">
+                Lista jest pusta — dopisz wyżej produkt albo kliknij podpowiedź poniżej!
+              </div>
+            }
+
+            @if (saving()) {
+              <div class="saving-hint">Zapisuję zmiany...</div>
+            }
+            @if (errorMessage()) {
+              <div class="alert alert-error">{{ errorMessage() }}</div>
+            }
+          </div>
+
+          @if (dealsLoading()) {
+            <div class="card loading-row">
+              <span class="spinner"></span>
+              <div>
+                <strong>Szukam promocji na Twoją listę...</strong>
+                <div class="muted">Sprawdzam aktualne gazetki i porównuję ceny za kg/l.</div>
+              </div>
+            </div>
+          }
+
+          @if (dealsError()) {
+            <div class="alert alert-error">{{ dealsError() }}</div>
+          }
+
+          @if (dealsAdvice(); as result) {
+            <div class="deals-header">
+              <span class="muted">Promocje na Twoją listę „Kończy się”:</span>
+              <button type="button" class="btn btn-ghost" (click)="clearDeals()">Ukryj ✕</button>
+            </div>
+            <app-advice-result [advice]="result" />
+          }
+
+          @if (items().length > 0) {
+            <div class="card">
+              <h2 class="section-title" style="margin-bottom: 4px;">
+                Do kupienia ({{ items().length }})
+              </h2>
+              <ul class="check-list" style="margin-top: 4px;">
                 @for (item of items(); track item) {
                   <li class="check-item">
                     <button
@@ -74,39 +138,16 @@ import { InsightsResponse } from '../../core/models';
                       class="btn btn-ghost remove-btn"
                       [disabled]="saving()"
                       (click)="removeItem(item)"
+                      title="Usuń z listy"
+                      aria-label="Usuń z listy"
                     >
-                      Kupione ✓
+                      ✕
                     </button>
                   </li>
                 }
               </ul>
-
-              <div class="actions-bar">
-                <button type="button" class="btn btn-primary" (click)="checkDealsNow()">
-                  🧭 Sprawdź promocje na tę listę
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-ghost"
-                  [disabled]="saving()"
-                  (click)="clearAll()"
-                >
-                  Wyczyść listę
-                </button>
-              </div>
-            } @else {
-              <div class="empty-box">
-                Lista jest pusta — dopisz wyżej produkt albo kliknij podpowiedź poniżej!
-              </div>
-            }
-
-            @if (saving()) {
-              <div class="saving-hint">Zapisuję zmiany...</div>
-            }
-            @if (errorMessage()) {
-              <div class="alert alert-error">{{ errorMessage() }}</div>
-            }
-          </div>
+            </div>
+          }
 
           @if (availableSuggestions().length > 0) {
             <div class="card">
@@ -375,15 +416,30 @@ import { InsightsResponse } from '../../core/models';
       font-weight: 500;
     }
     .remove-btn {
-      font-size: 0.84rem;
-      color: var(--primary-hover);
-      white-space: nowrap;
+      font-size: 0.95rem;
+      color: var(--text-muted);
+      padding: 4px 8px;
+      line-height: 1;
     }
-    .actions-bar {
-      margin-top: 16px;
+    .remove-btn:hover:not(:disabled) {
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .top-actions-bar {
+      margin-top: 12px;
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .check-deals-btn {
+      flex: 1 1 220px;
+    }
+    .deals-header {
+      margin-top: 14px;
+      margin-bottom: -10px;
+      display: flex;
       align-items: center;
       justify-content: space-between;
     }
@@ -458,7 +514,6 @@ import { InsightsResponse } from '../../core/models';
 })
 export class ShoppingListComponent implements OnInit {
   private readonly api = inject(CartPilotApiService);
-  private readonly router = inject(Router);
 
   newItem = '';
   readonly activeTab = signal<'list' | 'insights'>('list');
@@ -469,6 +524,10 @@ export class ShoppingListComponent implements OnInit {
   readonly suggested = signal<string[]>([]);
   readonly staples = signal<string[]>([]);
   readonly errorMessage = signal<string | null>(null);
+
+  readonly dealsLoading = signal(false);
+  readonly dealsAdvice = signal<ShoppingAdvice | null>(null);
+  readonly dealsError = signal<string | null>(null);
 
   readonly insightsLoading = signal(false);
   readonly insights = signal<InsightsResponse | null>(null);
@@ -565,7 +624,26 @@ export class ShoppingListComponent implements OnInit {
       return;
     }
     const q = `Kończą mi się w domu: ${list.join(', ')}. Gdzie najlepiej je teraz kupić?`;
-    void this.router.navigate(['/advisor'], { queryParams: { q } });
+    this.dealsLoading.set(true);
+    this.dealsError.set(null);
+
+    this.api.askAdvisor(q).subscribe({
+      next: (res) => {
+        this.dealsAdvice.set(res);
+        this.dealsLoading.set(false);
+      },
+      error: (err: unknown) => {
+        this.dealsLoading.set(false);
+        this.dealsError.set(
+          this.extractError(err, 'Nie udało się sprawdzić promocji. Spróbuj ponownie.'),
+        );
+      },
+    });
+  }
+
+  clearDeals(): void {
+    this.dealsAdvice.set(null);
+    this.dealsError.set(null);
   }
 
   clampPercent(pct: number): number {
