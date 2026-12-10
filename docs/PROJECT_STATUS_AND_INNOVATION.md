@@ -1,12 +1,12 @@
 # CartPilot — Status Projektu, Innowacyjność, Ewaluacje AI i Materiały pod Wniosek
 
 > **Dokument żywy (aktualizowany przy każdym większym etapie).**  
-> Ostatnia aktualizacja: **2026-12-09** | Poziom gotowości technologicznej: **TRL 5–6 (działające MVP w produkcji 24/7)**  
+> Ostatnia aktualizacja: **2026-12-10** | Poziom gotowości technologicznej: **TRL 5–6 (działające MVP w produkcji 24/7)**  
 > Aplikacja na żywo (Web / PWA): `https://cartpilot-bot.fly.dev/` | Bot Telegram: `@CartPilotJs_bot`
 
 ---
 
-## 1. Co już mamy w produkcji (stan na 2026-12-09)
+## 1. Co już mamy w produkcji (stan na 2026-12-10)
 
 CartPilot działa w modelu **multi-tenant** (wiele niezależnych gospodarstw domowych na jednej infrastrukturze) i udostępnia jeden wspólny „mózg” AI (`src/services/` + `src/agents/`) przez **trzy kanały**:
 1. **Aplikacja webowa / PWA (Angular 19 + FastAPI)** — zero instalacji ze sklepu, działa na telefonie („Dodaj do ekranu głównego” w trybie pełnoekranowym) i komputerze:
@@ -22,7 +22,7 @@ CartPilot działa w modelu **multi-tenant** (wiele niezależnych gospodarstw dom
 
 ### Automatyczny pipeline gazetek (7 polskich sieci)
 - **Sieci:** Lidl, Biedronka (Playwright), Kaufland, Aldi, Dino, Stokrotka (z automatycznym rozróżnieniem formatów *Express / Market / Supermarket*), Delikatesy Centrum.
-- **Harmonogram:** GitHub Actions (`sync-flyers.yml`) w poniedziałki i czwartki o `05:23 UTC` (`06:23 CET`).
+- **Harmonogram (punktualny, 0 zł):** lekki scheduler `asyncio` (`src/services/workflow_scheduler.py`) działający wewnątrz procesu 24/7 na Fly.io wysyła dokładnie o **06:15 czasu warszawskiego** (poniedziałki i czwartki, z automatyczną obsługą zmiany czasu CET/CEST) żądanie `workflow_dispatch` do GitHub Actions (`sync-flyers.yml`), a w piątki o **07:30** do `proactive-briefing.yml`. Omija to opóźnienia darmowego crona GitHuba przy zachowaniu 0 zł kosztu (ciężki Playwright dla Biedronki nadal działa na 7 GB runnerze GitHuba). Wbudowany `schedule` w GitHub Actions pozostaje jako bezpieczny backup (dzięki `concurrency` i deduplikacji SHA-256 nie powoduje duplikatów).
 - **Deduplikacja i higiena bazy:** tabela `ingested_flyers` (SHA-256) gwarantuje 0 powtórnego parsowania aktualnych gazetek; `RetentionService` automatycznie czyści wygasłe oferty i stare paragony, zachowując zanonimizowane benchmarki cenowe.
 
 ---

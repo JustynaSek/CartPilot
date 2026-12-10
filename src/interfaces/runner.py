@@ -15,14 +15,19 @@ from src.interfaces.api.app import create_app
 
 
 def build_production_app():
-    """Build the FastAPI app configured to also run the Telegram bot when token is present."""
+    """Build the FastAPI app with Telegram bot and GitHub Actions scheduler enabled."""
     settings = get_settings()
     run_bot = os.environ.get("RUN_TELEGRAM_BOT", "true").strip().lower() not in {
         "0",
         "false",
         "no",
     }
-    return create_app(settings, run_telegram_bot=run_bot)
+    run_scheduler = os.environ.get("RUN_SCHEDULER", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    return create_app(settings, run_telegram_bot=run_bot, run_scheduler=run_scheduler)
 
 
 def main() -> None:
