@@ -18,6 +18,11 @@ MULTI_FORMAT_STORES: dict[str, tuple[str, ...]] = {
     "auchan": ("supermarket", "hipermarket"),
 }
 
+_STORE_DISPLAY_OVERRIDES: dict[str, str] = {
+    "zabka": "Żabka",
+    "frac": "FRAC",
+}
+
 
 class ResolvedOffer(BaseModel):
     """Validated offer ready for DB persistence (all dates and `source_hash` resolved)."""
@@ -59,8 +64,11 @@ def normalize_store_format(raw: str | None) -> str:
 
 
 def format_store_label(store_name: str, store_format: str = "") -> str:
-    """Human-readable store label (e.g. `'Stokrotka Express'` or `'Lidl'`)."""
-    base = store_name.replace("_", " ").strip().title()
+    """Human-readable store label (e.g. `'Stokrotka Express'`, `'Żabka'`, `'FRAC'`)."""
+    normalized = store_name.strip().lower()
+    base = _STORE_DISPLAY_OVERRIDES.get(
+        normalized, store_name.replace("_", " ").strip().title()
+    )
     fmt = normalize_store_format(store_format)
     if not fmt:
         return base

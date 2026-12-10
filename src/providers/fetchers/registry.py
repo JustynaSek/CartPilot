@@ -7,9 +7,11 @@ from src.providers.fetchers.base import FlyerFetcher
 from src.providers.fetchers.biedronka import BiedronkaFetcher
 from src.providers.fetchers.delikatesy_centrum import DelikatesyCentrumFetcher
 from src.providers.fetchers.dino import DinoFetcher
+from src.providers.fetchers.frac import FracFetcher
 from src.providers.fetchers.kaufland import KauflandFetcher
 from src.providers.fetchers.lidl import LidlFetcher
 from src.providers.fetchers.stokrotka import StokrotkaFetcher
+from src.providers.fetchers.zabka import ZabkaFetcher
 
 FETCHERS: dict[str, FlyerFetcher] = {
     "biedronka": BiedronkaFetcher(),
@@ -19,6 +21,8 @@ FETCHERS: dict[str, FlyerFetcher] = {
     "delikatesy_centrum": DelikatesyCentrumFetcher(),
     "stokrotka": StokrotkaFetcher(),
     "aldi": AldiFetcher(),
+    "zabka": ZabkaFetcher(),
+    "frac": FracFetcher(),
 }
 
 

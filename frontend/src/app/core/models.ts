@@ -184,10 +184,16 @@ export interface FlyersStatus {
   stale_count: number;
 }
 
+const STORE_DISPLAY_OVERRIDES: Record<string, string> = {
+  zabka: 'Żabka',
+  frac: 'FRAC',
+};
+
 export function formatStoreLabel(storeName: string, storeFormat = ''): string {
-  const base = storeName
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  const normalized = storeName.trim().toLowerCase();
+  const base =
+    STORE_DISPLAY_OVERRIDES[normalized] ??
+    storeName.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
   if (!storeFormat) {
     return base;
   }

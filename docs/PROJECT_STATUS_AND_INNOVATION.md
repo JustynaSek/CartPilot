@@ -12,16 +12,16 @@ CartPilot działa w modelu **multi-tenant** (wiele niezależnych gospodarstw dom
 1. **Aplikacja webowa / PWA (Angular 19 + FastAPI)** — zero instalacji ze sklepu, działa na telefonie („Dodaj do ekranu głównego” w trybie pełnoekranowym) i komputerze:
    - Logowanie bez hasła 6-cyfrowym kodem na e-mail + ścisła whitelista `ALLOWED_EMAILS`.
    - **✨ 3-krokowy Kreator Startowy (`/welcome`) + Pomoc (`?`)** — automatyczny onboarding dla nowych użytkowników (Imię → Sklepy + formaty → Stałe produkty + Mail → od razu pierwsza rekomendacja, eliminuje *cold start* w 30 sekund!) oraz 4-punktowy przewodnik pod przyciskiem `?` w nagłówku.
-   - **🧭 Gdzie kupić?** (`/advisor`) — interaktywny Doradca AI porównujący promocje z 7 sieci, przeliczający ceny na `zł/kg` i `zł/l`, wykrywający pozorne obniżki i uwzględniający promocje startujące za 1–3 dni.
+   - **🧭 Gdzie kupić?** (`/advisor`) — interaktywny Doradca AI porównujący promocje z 9 sieci, przeliczający ceny na `zł/kg` i `zł/l`, wykrywający pozorne obniżki i uwzględniający promocje startujące za 1–3 dni.
    - **📝 Zapasy i cykle** (`/shopping-list`) — ręczna lista *„Co się kończy?”* (priorytet #1 dla AI), automatyczne szacowanie zapasów z kadencji paragonów, ostatni stan lodówki oraz podsumowanie wydatków z 30 dni per sklep i kategoria.
    - **📸 Zdjęcie** (`/upload`) — obsługa pojedynczych i wielu zdjęć naraz: równoległy multi-upload kilku niezależnych paragonów (do 3 naraz z izolowaną weryfikacją matematyki i refleksją) oraz tryb łączony (**1 długi paragon / kilka półek jednej lodówki** w jednym wywołaniu Vision, `POST /api/photos/combined`).
-   - **📰 Gazetki** (`/flyers`) — podgląd świeżości ofert ze wszystkich 7 monitorowanych sieci.
-   - **⚙️ Profil** (`/profile`) — imię, preferowane/omijane sklepy, formaty sieci wieloformatowych (np. Stokrotka Express / Market / Supermarket), stałe produkty (`staple_products`), reguły dietetyczne i przełącznik maili.
+   - **📰 Gazetki** (`/flyers`) — podgląd świeżości ofert ze wszystkich 9 monitorowanych sieci.
+   - **⚙️ Profil** (`/profile`) — imię, preferowane/omijane sklepy, formaty sieci wieloformatowych (np. Stokrotka *Express / Market / Supermarket*), stałe produkty (`staple_products`), reguły dietetyczne i przełącznik maili.
 2. **Automatyczne personalizowane maile HTML** (`EmailDigestService`, SMTP Gmail + gotowy provider Resend API) — wysyłane automatycznie po pojawieniu się nowych gazetek, tylko gdy AI znajdzie pasujące promocje (zero spamu).
 3. **Bot Telegram (`aiogram 3.x`)** — działający równolegle w tym samym procesie na Fly.io (obsługuje czat, zdjęcia, `/gdzie_kupic`, `/co_kupuje`, `/profil`, `/stale`, `/email`, `/statystyki`, `/powiadomienia`, oraz panel właściciela `/gazetki`, `/koszty`).
 
-### Automatyczny pipeline gazetek (7 polskich sieci)
-- **Sieci:** Lidl, Biedronka (Playwright), Kaufland, Aldi, Dino, Stokrotka (z automatycznym rozróżnieniem formatów *Express / Market / Supermarket*), Delikatesy Centrum.
+### Automatyczny pipeline gazetek (9 polskich sieci)
+- **Sieci:** Lidl, Biedronka (Playwright), Kaufland, Aldi, Dino, Stokrotka (*Express / Market / Supermarket*), Delikatesy Centrum, **Żabka** (Publitas PDF), **FRAC** (`OGÓLNA.jpg` z wersjonowaniem ETag).
 - **Harmonogram (punktualny, 0 zł):** lekki scheduler `asyncio` (`src/services/workflow_scheduler.py`) działający wewnątrz procesu 24/7 na Fly.io wysyła dokładnie o **06:15 czasu warszawskiego** (poniedziałki i czwartki, z automatyczną obsługą zmiany czasu CET/CEST) żądanie `workflow_dispatch` do GitHub Actions (`sync-flyers.yml`), a w piątki o **07:30** do `proactive-briefing.yml`. Omija to opóźnienia darmowego crona GitHuba przy zachowaniu 0 zł kosztu (ciężki Playwright dla Biedronki nadal działa na 7 GB runnerze GitHuba). Wbudowany `schedule` w GitHub Actions pozostaje jako bezpieczny backup (dzięki `concurrency` i deduplikacji SHA-256 nie powoduje duplikatów).
 - **Deduplikacja i higiena bazy:** tabela `ingested_flyers` (SHA-256) gwarantuje 0 powtórnego parsowania aktualnych gazetek; `RetentionService` automatycznie czyści wygasłe oferty i stare paragony, zachowując zanonimizowane benchmarki cenowe.
 

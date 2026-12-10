@@ -37,7 +37,7 @@ export const ONBOARDING_STORAGE_KEY = 'cartpilot_onboarding_done';
               <div class="hero-emoji">🛒</div>
               <h1 class="wizard-title">Witaj w CartPilot!</h1>
               <p class="wizard-desc">
-                Codziennie sprawdzamy gazetki z 7 sklepów za Ciebie i podpowiadamy,
+                Codziennie sprawdzamy gazetki z {{ availableStores().length || 9 }} sklepów za Ciebie i podpowiadamy,
                 <strong>gdzie i po co opłaca się dziś pojechać</strong> — bez przeklikiwania setek stron.
               </p>
 
