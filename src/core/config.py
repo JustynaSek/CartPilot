@@ -93,6 +93,12 @@ class Settings(BaseSettings):
     # Optional path to built Angular SPA `browser/` directory served by FastAPI.
     frontend_dist_dir: str | None = None
 
+    # --- Punctual GitHub Actions scheduler (runs inside 24/7 Fly.io process) ---
+    github_workflow_token: SecretStr | None = None
+    github_repo: str = "JustynaSek/CartPilot"
+    github_workflow_ref: str = "main"
+    scheduler_enabled: bool = True
+
     # --- Misc ---
     log_level: str = "INFO"
 
@@ -130,12 +136,27 @@ class Settings(BaseSettings):
         "resend_api_key",
         "auth_secret_key",
         "frontend_dist_dir",
+        "github_workflow_token",
         mode="before",
     )
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("github_repo", mode="before")
+    @classmethod
+    def _default_github_repo(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return "JustynaSek/CartPilot"
+        return value
+
+    @field_validator("github_workflow_ref", mode="before")
+    @classmethod
+    def _default_github_workflow_ref(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return "main"
         return value
 
     @field_validator("email_provider", mode="before")

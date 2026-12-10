@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 from src.core.config import Settings, get_settings
 from src.core.database import dispose_engine
 from src.interfaces.api.routes import router as api_router
+from src.services.workflow_scheduler import run_workflow_scheduler
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +44,14 @@ def create_app(
     settings: Settings | None = None,
     *,
     run_telegram_bot: bool = False,
+    run_scheduler: bool = False,
 ) -> FastAPI:
     """Create and configure the CartPilot FastAPI application.
 
     When `run_telegram_bot=True` and `TELEGRAM_BOT_TOKEN` is set, runs the aiogram
     long-polling bot inside the same asyncio event loop (saves RAM on a single 512 MB VM).
+    When `run_scheduler=True` and `GITHUB_WORKFLOW_TOKEN` is set, also runs the
+    lightweight GitHub Actions workflow scheduler inside the same event loop.
     """
     cfg = settings or get_settings()
 
@@ -59,6 +63,7 @@ def create_app(
         bot = None
         dp = None
         bot_task: asyncio.Task[None] | None = None
+        scheduler_task: asyncio.Task[None] | None = None
 
         if run_telegram_bot and cfg.telegram_bot_token is not None:
             from aiogram import Bot
@@ -86,10 +91,29 @@ def create_app(
         elif run_telegram_bot:
             logger.warning("TELEGRAM_BOT_TOKEN not set — running FastAPI Web UI without Telegram.")
 
+        if run_scheduler and cfg.scheduler_enabled and cfg.github_workflow_token is not None:
+            scheduler_task = asyncio.create_task(
+                run_workflow_scheduler(
+                    repo=cfg.github_repo,
+                    token=cfg.github_workflow_token.get_secret_value(),
+                    ref=cfg.github_workflow_ref,
+                ),
+                name="cartpilot-workflow-scheduler",
+            )
+        elif run_scheduler and cfg.scheduler_enabled:
+            logger.info(
+                "GITHUB_WORKFLOW_TOKEN not set — punctual GitHub Actions scheduler disabled."
+            )
+
         logger.info("CartPilot FastAPI app starting up...")
         try:
             yield
         finally:
+            if scheduler_task is not None:
+                logger.info("Stopping CartPilot workflow scheduler...")
+                scheduler_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await scheduler_task
             if dp is not None and bot_task is not None:
                 logger.info("Stopping CartPilot Telegram bot...")
                 with suppress(RuntimeError):
