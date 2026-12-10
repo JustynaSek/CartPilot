@@ -1,11 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { CartPilotApiService } from '../../core/api.service';
 import { InsightsResponse, ShoppingAdvice } from '../../core/models';
 import { AdviceResultComponent } from '../../shared/advice-result.component';
+import { buildMockShoppingAdvice, isStylePreviewAllowed } from '../../shared/mock-advice';
 
 @Component({
   selector: 'app-shopping-list',
@@ -70,6 +71,15 @@ import { AdviceResultComponent } from '../../shared/advice-result.component';
                     🧭 Sprawdź promocje na tę listę ({{ items().length }})
                   }
                 </button>
+                @if (showTestButton()) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="loadMockDeals()"
+                  >
+                    🧪 Test (0 zł)
+                  </button>
+                }
                 <button
                   type="button"
                   class="btn btn-ghost"
@@ -514,9 +524,11 @@ import { AdviceResultComponent } from '../../shared/advice-result.component';
 })
 export class ShoppingListComponent implements OnInit {
   private readonly api = inject(CartPilotApiService);
+  private readonly route = inject(ActivatedRoute);
 
   newItem = '';
   readonly activeTab = signal<'list' | 'insights'>('list');
+  readonly showTestButton = signal(false);
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -544,6 +556,7 @@ export class ShoppingListComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.showTestButton.set(isStylePreviewAllowed(this.route.snapshot.queryParamMap.get('demo')));
     this.api.getShoppingList().subscribe({
       next: (res) => {
         this.items.set(res.items);
@@ -644,6 +657,11 @@ export class ShoppingListComponent implements OnInit {
   clearDeals(): void {
     this.dealsAdvice.set(null);
     this.dealsError.set(null);
+  }
+
+  loadMockDeals(): void {
+    this.dealsError.set(null);
+    this.dealsAdvice.set(buildMockShoppingAdvice());
   }
 
   clampPercent(pct: number): number {

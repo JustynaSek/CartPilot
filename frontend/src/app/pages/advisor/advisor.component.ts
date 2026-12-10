@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { CartPilotApiService } from '../../core/api.service';
 import { ShoppingAdvice } from '../../core/models';
 import { AdviceResultComponent } from '../../shared/advice-result.component';
+import { buildMockShoppingAdvice, isStylePreviewAllowed } from '../../shared/mock-advice';
 import { ONBOARDING_STORAGE_KEY } from '../onboarding/onboarding.component';
 
 @Component({
@@ -49,6 +50,16 @@ import { ONBOARDING_STORAGE_KEY } from '../onboarding/onboarding.component';
               {{ prompt }}
             </button>
           }
+          @if (showTestButton()) {
+            <button
+              type="button"
+              class="chip chip-dev"
+              [disabled]="loading()"
+              (click)="loadMockAdvice()"
+            >
+              🧪 Podgląd testowy (0 zł)
+            </button>
+          }
         </div>
       </div>
 
@@ -86,6 +97,11 @@ import { ONBOARDING_STORAGE_KEY } from '../onboarding/onboarding.component';
     .quick-prompts {
       margin-top: 12px;
     }
+    .chip-dev {
+      border-style: dashed;
+      border-color: #94a3b8;
+      color: #475569;
+    }
     .loading-card {
       margin-top: 16px;
       display: flex;
@@ -107,6 +123,7 @@ export class AdvisorComponent implements OnInit {
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly advice = signal<ShoppingAdvice | null>(null);
+  readonly showTestButton = signal(false);
 
   readonly quickPrompts = [
     'Gdzie dziś najlepiej pojechać na zakupy?',
@@ -116,6 +133,9 @@ export class AdvisorComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    const demoParam = this.route.snapshot.queryParamMap.get('demo');
+    this.showTestButton.set(isStylePreviewAllowed(demoParam));
+
     const initialQ = this.route.snapshot.queryParamMap.get('q')?.trim();
     if (initialQ) {
       this.question = initialQ;
@@ -154,6 +174,11 @@ export class AdvisorComponent implements OnInit {
   askPreset(preset: string): void {
     this.question = preset;
     this.ask();
+  }
+
+  loadMockAdvice(): void {
+    this.errorMessage.set(null);
+    this.advice.set(buildMockShoppingAdvice());
   }
 
   ask(): void {
